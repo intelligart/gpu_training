@@ -117,6 +117,7 @@ gpu=<核准數量>，mem=<host RAM>，output=<新的獨立路徑>。
 | `mem` 大於目標節點的實體 RAM | 該節點無法滿足配置；依節點 RAM 調整，或請 Operator 核准其他節點 |
 | `username and venv are required` | 補齊使用者已確認值；不要從路徑或登入名稱猜測 |
 | Venv 有列出但 job 啟動失敗 | Listing 不驗證 worker interpreter/CUDA；保存 exact log，交 Operator |
+| `Invalid job venv on <node> … (activate/python/python3 required)` | Venv 的 `bin/python` 指向建立它那台的直譯器（例如 `/usr/bin/python3.12`），目標節點沒有；換用該節點可用的 venv，或請 Operator 依 [user-guide §5](docs/user-guide.md#5-建立-shared-venv) 重建 |
 | GPU 沒 device rows／有其他 processes | 不猜可用容量；Slurm IDLE 不代表無手動 workload |
 | Source preparation failed | 核對 repo/ref、Git access、NAS 路徑與 source commit；修正後另確認 |
 | Submit timeout／服務錯誤／incomplete success response | **結果可能不確定**，先查 history／已知 ID／exact log，找 Operator，不盲目重送 |

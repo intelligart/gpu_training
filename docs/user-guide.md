@@ -200,6 +200,23 @@ venv=/storage/Internal_NAS/venvs/my-training-py310-cu128-v001
 
 若 dependency 會編譯 CUDA extension，Operator 必須在相容的 approved node/build workflow 建立，再於所有允許的 GPU node 跑 smoke test。環境核准後不原地 upgrade；dependency 改變時建立 `v002`。
 
+**Venv 不自帶 Python。** `bin/python` 只是指向建立時那台主機的直譯器；venv 放在 NAS
+所有節點都看得到，不代表每台都能執行。建立時用**每個允許節點都有、且路徑相同**的直譯器：
+目前 A6000 節點的系統 Python 是 `/usr/bin/python3.10`（3.10.12），現有 shared venvs 都用它建立。
+需要其他版本時，把直譯器本身也放在 NAS（例如 uv 安裝到 NAS 的 Python），不要用只有單一節點才有的系統 Python。
+
+建立後驗證：
+
+```bash
+readlink -f "$venv/bin/python"   # 必須指向每個允許節點都存在的路徑
+cat "$venv/pyvenv.cfg"            # home／version 與預期一致
+```
+
+再於**每個**允許的 GPU node 各送一個 smoke job（`import torch`、`torch.cuda.is_available()`、主要套件 import），
+全部通過才核准。實例：`/storage/Internal_NAS/hank/venvs/server6-ltx25-smoke-py312`（job 542 在 AI-Server-6 建立）
+的 `bin/python` 指向 `/usr/bin/python3.12`，在 `ia-ai-server-5` 被平台判定 `Invalid job venv`（job 547、548）；
+改用 3.10 建立的 shared `ltx2` 後同一節點通過環境測試（job 549）。
+
 Operator 完成後，Engineer 用 MCP `list_venvs` 確認新名稱，再以該名稱提交。不得把 `/venvs/create` 設成 AI client tool；下一版應以獨立、可稽核的 environment builder 取代手動步驟。
 
 ## 6. 測試階梯
