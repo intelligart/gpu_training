@@ -134,6 +134,8 @@ AI training/model/Python training script 仍只經 MCP。
 完成五步 LoRA training 並保存 finite checkpoint，沒有外部 NAS runner。
 詳見 [成功案例／交接紀錄](docs/mcp-training-handoff-2026-10-20.md)；
 歷史 output 已存在，不可直接重送其中的 command。
+2026-12-02 的 job **550** 在 `ia-ai-server-5` 用 intelligart fork、共用 venv `ltx2`、
+`mem=100G` 與新 output 重現同一流程，見 [LTX-2 範例](docs/training-user-pack/example-ltx2.md)。
 
 這不驗證模型品質、所有 worker/default venv、real curl submission、新帳號 onboarding、
 取消/resume 或 per-user execution。Onboarding 的獨立 reviewer acceptance 仍待完成，
