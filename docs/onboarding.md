@@ -39,6 +39,17 @@
    job 離開 list_jobs 後用 get_logs 讀完整 log，回報是否以「Training 完成！」結束。
 ```
 
+Claude 也會讀到 server 內建的 `get_onboarding_guide`，其中有三處比本頁保守：
+
+| 項目 | Server 指南 | 本頁 smoke test |
+|---|---|---|
+| `branch` | 建議完整 commit SHA | 用 `main` 即可（只是測試，回應會給實際 SHA） |
+| `nodelist` | Operator 核准才指定 | 指定 `gpu_status` 顯示無其他程式的 A6000 節點 |
+| GPU 上有其他程式 | 停下來問 Operator | 改選沒有其他程式的節點；都有就停下來問 |
+
+這是團隊核准的 smoke 做法；Claude 若因此停下來問，回答「依 onboarding 文件」即可。
+自己的 training 仍照 server 指南：完整 SHA、確認後才送。
+
 看到 `Training 完成！` 就完成了基本 onboarding。之後要跑自己的程式，再照第 4–6 步請 Claude 協助；
 需要 SSH key 時 Claude 可以幫你產生，但**把 public key 加到 GitHub、接受組織邀請要你自己在網頁上做**，
 沒有合適的 venv 時找 Operator。
@@ -142,7 +153,9 @@ branch=main
 - 送出回應有 `source_commit`（平台實際取用的完整 SHA）；`log_path` 在 `logs/<你的 username>/` 底下
 - 約 3–4 分鐘後 `get_logs` 結尾是 `Epoch 10/10 完成` 與 `Training 完成！`
 
-實例：job 552（`ia-ai-server-5`）、553（`ia-ai-server-4`）都以 `username=mcpdemo` 通過。
+實例：job 552（`ia-ai-server-5`）、553（`ia-ai-server-4`）都以 `username=mcpdemo` 通過；
+job 554 照本頁「第二段 prompt」以 `branch=main` 送出，平台解析為當時 `main` 的
+`18a00b6…`，同樣以 `Training 完成！` 結束。
 Smoke test 用 `main` 即可；自己的 training 則一律填完整 SHA（第 4 步），結果才能重現。
 
 ## 4. 把自己的程式放進 intelligart
