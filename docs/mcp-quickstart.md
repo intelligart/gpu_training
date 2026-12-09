@@ -4,7 +4,7 @@
 三分鐘以你已取得 VPN／網路 access 與 Operator 設定為前提，不包含開通帳號或準備 training 環境。
 要跑自己的 training，另看本頁的 [程式、venv 與資料位置](#4-training-程式venv-與資料要放哪裡)。
 
-[回首頁](../README.md) · [MCP 指南](../MCP_GUIDE.md) · [完整工具參考](mcp-tool-reference.md)
+[新成員 Onboarding 全流程](onboarding.md) · [回首頁](../README.md) · [MCP 指南](../MCP_GUIDE.md) · [完整工具參考](mcp-tool-reference.md)
 
 ## 1. 向 Operator 取得設定
 

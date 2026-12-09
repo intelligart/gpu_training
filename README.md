@@ -5,6 +5,7 @@
 你提供固定的 Git 程式版本、NAS dataset/config、核准的環境與資源；
 AI 整理摘要、取得確認後呼叫 MCP，不在你的電腦上偷偷執行 training。
 
+**[新成員 Onboarding（從這裡開始）](docs/onboarding.md)** ·
 **[三分鐘快速開始](docs/mcp-quickstart.md)** ·
 **[MCP 工具參考](docs/mcp-tool-reference.md)** ·
 **[版本與操作指南](MCP_GUIDE.md)** ·
@@ -29,6 +30,8 @@ Your MCP client
 ```
 
 ## 第一次連線：先只讀，不自動跑 demo
+
+新成員照 [Onboarding 流程](docs/onboarding.md) 一步步做即可；以下為摘要。
 
 1. 確認 VPN／內網 access，使用 MCP `http://192.168.51.48:8766/mcp`；
    向 Operator 取得已確認的 username/venv 與資源政策。

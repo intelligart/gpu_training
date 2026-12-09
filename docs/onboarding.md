@@ -1,0 +1,199 @@
+# 新成員 Onboarding：從零到第一次 training
+
+照順序做完 6 步，就能用 Claude Code 透過 Slurm MCP 在 GPU 叢集上送 training。
+每一步都有「做完的樣子」，對得上再往下。本流程已由新帳號 `mcpdemo` 實際走過
+（2026-12-10，jobs 551–553）。
+
+[回首頁](../README.md) · [常見問題](../MCP_GUIDE.md#常見問題與停止條件) · [工具參考](mcp-tool-reference.md)
+
+## 全貌
+
+```text
+你（Claude Code）──MCP──> Slurm MCP server ──> 從 intelligart repo 取固定 commit
+                                            ──> Slurm 排到 GPU 節點，用 shared venv 執行
+                                            ──> log 用 get_logs 讀，產物寫到 NAS
+```
+
+你不需要 SSH 到 GPU 主機，也不需要安裝 Slurm。程式一律從 Git 取，不是從你的電腦複製。
+
+| 步驟 | 做什麼 | 大約時間 |
+|---|---|---|
+| 0 | 向 Operator 取得帳號與資訊 | 一次 |
+| 1 | Claude Code 接上 Slurm MCP | 5 分鐘，每台機器一次 |
+| 2 | 只讀檢查 | 1 分鐘 |
+| 3 | 送第一個 smoke job | 5 分鐘 |
+| 4 | 把自己的程式放進 intelligart | 依專案 |
+| 5 | 準備 venv、資源、output | 依專案 |
+| 6 | 自己的第一次短跑 training | 依專案 |
+
+## 0. 開始前向 Operator 取得
+
+- [ ] VPN／內網能連到 `http://192.168.51.48:8766/mcp`
+- [ ] 你的 **username**（之後每次送 job 都填這個，用來區分是誰送的）
+- [ ] GitHub 帳號已加入 [intelligart](https://github.com/intelligart) 組織
+- [ ] 專案可用的 venv、可用節點與 GPU／記憶體上限
+
+## 1. Claude Code 接上 Slurm MCP
+
+**加 server（每台機器一次，之後任何目錄都能用）：**
+
+```bash
+claude mcp add --scope user --transport http slurm-gpu-cluster http://192.168.51.48:8766/mcp
+claude mcp list
+```
+
+**設定權限：** 在 `~/.claude/settings.json` 的 `permissions.allow` 加入下面 8 項
+（已有其他內容就合併，不要整份覆蓋）：
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "mcp__slurm-gpu-cluster__get_onboarding_guide",
+      "mcp__slurm-gpu-cluster__cluster_info",
+      "mcp__slurm-gpu-cluster__list_venvs",
+      "mcp__slurm-gpu-cluster__gpu_status",
+      "mcp__slurm-gpu-cluster__list_jobs",
+      "mcp__slurm-gpu-cluster__get_logs",
+      "mcp__slurm-gpu-cluster__job_history",
+      "mcp__slurm-gpu-cluster__submit_job"
+    ]
+  }
+}
+```
+
+`cancel_job` 刻意不加：它不檢查 job 是誰的，每次取消都會跳出確認，讓你核對是自己的 job。
+
+**重開 Claude Code session**（VS Code：開新對話或 Reload Window）。新加的 server 只在啟動時載入。
+
+**做完的樣子：** `claude mcp list` 顯示 `slurm-gpu-cluster: … - ✔ Connected`。
+
+細節與替代做法（project scope、VS Code Copilot）：[quick start §2](mcp-quickstart.md#2-設定自己的-client)。
+
+## 2. 只讀檢查
+
+在 Claude Code 貼上：
+
+```text
+用 Slurm MCP 依序呼叫 get_onboarding_guide、cluster_info、list_venvs、gpu_status。
+只做查詢，不要送或取消 job。回報工具是否都能用，以及各節點 GPU 是否有其他程式在跑。
+```
+
+**做完的樣子：** 四個工具都有回應；`list_venvs` 列出 `ltx2`、`yujong` 等 venv；
+`gpu_status` 每個節點都有 GPU 列。
+
+## 3. 送第一個 smoke job
+
+用 gpu_training 內建的單 GPU 測試，確認你的 username 能走完整條路。在 Claude Code 貼上
+（`<你的 username>` 換掉；SHA 用 `git ls-remote git@github.com:intelligart/gpu_training.git main` 取得）：
+
+```text
+用 Slurm MCP 送一個 onboarding smoke job，送出前先列出參數給我確認：
+command=python3 -u test_case1_single_gpu.py
+username=<你的 username>
+venv=yujong
+gpu=1
+nodelist=ia-ai-server-5
+job_name=<你的 username>-onboarding-smoke
+repo_url=git@github.com:intelligart/gpu_training.git
+branch=<main 的完整 40 字元 SHA>
+送出後用 list_jobs 追蹤，離開 queue 後用 get_logs 讀完整 log 回報結果。
+```
+
+**做完的樣子：**
+
+- 送出回應的 `source_commit` 等於你給的 SHA；`log_path` 在 `logs/<你的 username>/` 底下
+- 約 3–4 分鐘後 `get_logs` 結尾是 `Epoch 10/10 完成` 與 `Training 完成！`
+
+實例：job 552（`ia-ai-server-5`）、553（`ia-ai-server-4`）都以 `username=mcpdemo` 通過。
+
+## 4. 把自己的程式放進 intelligart
+
+平台只從 `git@github.com:intelligart/<repo>.git` 取程式，個人帳號或外部組織的 repo 不能直接用。
+
+| 情況 | 做法 |
+|---|---|
+| 新專案 | 在 intelligart 建 private repo |
+| 已在個人帳號 | 請管理員 transfer，或在 intelligart 建新 repo 後 push |
+| 官方開源專案 | Fork 到 intelligart（例：`intelligart/LTX-2`） |
+
+送 job 前一定要 `git push`，再用 `git rev-parse HEAD` 取得**完整 SHA** 填進 `branch`。
+未 push 的修改不會進到 job。SSH key 與多帳號設定：[Git 存取](training-user-pack/git-access.md)。
+
+**做完的樣子：** `git ls-remote git@github.com:intelligart/<repo>.git` 列得出 branches。
+
+## 5. 準備 venv、資源、output
+
+**venv：** 用 `list_venvs` 找專案的 venv。沒有合適的就請 Operator 建，不要自己複製別人的
+venv（裡面寫死了路徑，複製後會壞）。規則：用 `/usr/bin/python3.10` 建、命名
+`<project>-py310-<cuda>-v001`，見 [user-guide §5](user-guide.md#5-建立-shared-venv)。
+**第一次在某台節點用某個 venv，先送一個只檢查環境的 job**（`import torch`、
+`torch.cuda.is_available()`、主要套件 import），通過再跑 training。
+
+**資源：**
+
+| 參數 | 怎麼決定 |
+|---|---|
+| `nodelist` | 先看 `gpu_status`，選沒有其他程式在跑的節點；留空的話 Slurm 可能排到 GPU 實際已滿的節點 |
+| `gpu` | 需要幾張填幾張（1–7）；`gpu=2` 不會自動變成多卡訓練 |
+| `mem` | 主機記憶體，不是 GPU 記憶體；不能超過節點實體 RAM（`ia-ai-server-5` 約 123 GB） |
+
+**Output：** 一律放 `/storage/Internal_NAS/experiments/<username>/<project>/<run-id>/`，
+每次用新的 `<run-id>`，在 command 裡寫「目錄已存在就停止」，不要覆蓋舊結果。
+
+## 6. 自己的第一次短跑 training
+
+把 steps／資料量縮小，確認整條路能跑完，再排正式訓練。Command 建議固定這個結構：
+
+```bash
+set -euo pipefail
+OUT=/storage/Internal_NAS/experiments/<username>/<project>/<run-id>
+if [ -e "$OUT" ]; then echo "STOP: $OUT already exists"; exit 1; fi
+mkdir -p "$OUT"
+git rev-parse HEAD                      # 證明跑的是哪個 commit
+python -c "import torch; print(torch.__version__)"
+python -u <你的 entrypoint> --output "$OUT" ...
+ls -la "$OUT"                           # 讓 log 裡看得到產物
+```
+
+**做完的樣子：** `get_logs` 看到你的程式正常結束、結尾 `ls` 列出 checkpoint。
+
+完整實例（官方 LTX-2 五步 LoRA，含遇到的卡點）：[LTX-2 範例](training-user-pack/example-ltx2.md)。
+
+## 怎麼判斷 job 跑完了？
+
+| 看哪裡 | 意義 |
+|---|---|
+| `list_jobs` 還有這個 job | 還在跑或排隊 |
+| `list_jobs` 沒有了 | 結束了，**但不代表成功** |
+| `get_logs` 有程式自己的完成訊息 | 成功 |
+| `job_history` 的 `submitted` | 只是送出當下的紀錄，不會更新，不要拿來判斷 |
+
+## 目前要知道的限制
+
+- **所有 job 實際都以 `hank` 身分執行**；`list_jobs` 的 User 欄一律是 `hank`。
+  誰送的看 `username`（反映在 `log_path`、`run_path`）。所以 username 一定要填自己的。
+- **NAS 上讀不到自己的 log／output 檔案**（`Permission denied`）。Log 用 `get_logs` 讀；
+  要確認產物就在 command 結尾 `ls`；要拿 checkpoint 找 Operator。修正中：`ISSUES.md` #3。
+- **`cancel_job` 不檢查擁有者**：取消前先用 `list_jobs` 確認 job ID 是自己的。
+- 在 `ia-ai-server-4` log 開頭可能有 `couldn't chdir to /opt/gpu-platform/…` 兩行 error，
+  不影響 job（`ISSUES.md` #5）。
+- Training 一律透過 Slurm MCP 送；MCP 連不上就停下來找 Operator，不要改在本機跑。
+
+## 卡住時
+
+| 症狀 | 處理 |
+|---|---|
+| Claude Code 裡沒有 Slurm 工具 | 重開 session；`claude mcp list` 確認 `✔ Connected` |
+| `git clone` 顯示 `Repository not found` | 帳號沒加入 intelligart 或沒有該 repo 權限，找管理員 |
+| `Invalid job venv on <node>` | 該 venv 在這台節點不能用；換 venv 或找 Operator |
+| Job 跑到不是自己的程式 | `repo_url` 沒填；每次都要填 repo 和完整 SHA |
+| 其他 | [完整常見問題表](../MCP_GUIDE.md#常見問題與停止條件) |
+
+## 誰負責什麼
+
+| 你 | Operator |
+|---|---|
+| 程式放 intelligart、push、給完整 SHA | 開 VPN、加入 intelligart、給 username |
+| 填自己的 username、選節點與資源 | 建立與驗證 shared venv |
+| 用新的 output 目錄、只取消自己的 job | 節點／GPU 異常、NAS 權限、平台問題 |
