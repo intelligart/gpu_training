@@ -109,6 +109,7 @@ gpu=<核准數量>，mem=<host RAM>，output=<新的獨立路徑>。
 | MCP 無法連線／工具缺失 | 核對 VPN、Operator endpoint 與 client 設定，停止並回報；不改 server/firewall |
 | Claude Code 看不到 server，`claude mcp list` 有 diagnostics 警告 | `.mcp.json` 放了 `"tools": [...]` 等非 Claude Code 欄位，整個 server 被略過；只留 `type` 與 `url`，見 [quick start](docs/mcp-quickstart.md#claude-code) |
 | `claude mcp list` 顯示 `⏸ Pending approval` | 在該目錄執行互動式 `claude`，接受 trust 與 server 核准；不要手改 `~/.claude.json` |
+| 剛加的 server 在目前 session 沒有工具 | MCP 只在 session 啟動時載入；重開 Claude Code session。建議用 user scope，任何目錄都能用，見 [quick start](docs/mcp-quickstart.md#claude-code) |
 | SSH 顯示 `UNPROTECTED PRIVATE KEY FILE!` | Key 權限太開放被忽略；`chmod 600`，見 [Git 存取](docs/training-user-pack/git-access.md) |
 | `git clone` 顯示 `Repository not found` | 帳號不是 intelligart 成員或沒有該 repo 權限；找 intelligart 管理員，見 [Git 存取](docs/training-user-pack/git-access.md) |
 | 程式在個人帳號或其他組織的 repo | 不能直接送；先放進 intelligart（fork／transfer／新 repo），`repo_url` 用 `git@github.com:intelligart/<repo>.git` |

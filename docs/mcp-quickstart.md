@@ -39,7 +39,33 @@
 
 ### Claude Code
 
-Claude Code 原生支援 remote HTTP MCP，不需要 Node.js／npx。在工作目錄建立
+Claude Code 原生支援 remote HTTP MCP，不需要 Node.js／npx。
+
+**建議：加到 user scope（每人每台機器做一次）。** Slurm MCP 是個人在這台機器使用的工具，
+不屬於某個 repo；加在 user scope 後，在任何目錄（包括 training repo、VS Code 開的任一資料夾）
+啟動的 Claude Code 都會有這組工具，也不需要 `.mcp.json` 的 trust／核准步驟：
+
+```bash
+claude mcp add --scope user --transport http slurm-gpu-cluster http://192.168.51.48:8766/mcp
+claude mcp list   # 預期：slurm-gpu-cluster: http://192.168.51.48:8766/mcp (HTTP) - ✔ Connected
+```
+
+設定寫在自己的 `~/.claude.json`，由 CLI 管理，不要手改。已開著的 Claude Code session
+不會自動載入新 server，**加完要重開 session**（VS Code 內開新對話或 Reload Window）。
+
+工具權限放在 user settings `~/.claude/settings.json` 的 `permissions.allow`，
+內容與下方 project scope 的 `allow` 清單相同（不需要 `enabledMcpjsonServers`）。
+既有內容要保留，只把這 7 個工具名稱併進 `allow`。
+
+| 做法 | 適用 | 注意 |
+|---|---|---|
+| User scope（建議） | 個人使用、多個 repo 都要送 job | 每台機器一次；所有目錄都會帶著這組工具 |
+| Project scope（`.mcp.json`） | 只想在某個專門目錄啟用 | 每個目錄各自設定與核准；見下方 |
+
+同一個 server 名稱不要同時設在 user 與 project scope；兩者並存時以 project 的設定為準，
+排查時容易誤判。改用 user scope 後，可移除舊目錄的 `.mcp.json` entry。
+
+**替代：project scope。** 在工作目錄建立
 `.mcp.json`（或用 `claude mcp add -s project --transport http slurm-gpu-cluster http://192.168.51.48:8766/mcp`）：
 
 ```json
@@ -89,7 +115,7 @@ Claude Code 原生支援 remote HTTP MCP，不需要 Node.js／npx。在工作�
 > `cancel_job` 只憑 `job_id`、不檢查擁有者：只取消自己的 job，取消前先用
 > `list_jobs`／`job_history` 確認該 job 的 `User` 是你。
 
-**第一次啟動要信任 workspace。** 在該目錄執行互動式 `claude`，接受 trust 對話框；
+**（僅 project scope）第一次啟動要信任 workspace。** 在該目錄執行互動式 `claude`，接受 trust 對話框；
 若詢問是否啟用 `.mcp.json` 的 server，選擇核准。未信任前 `settings.local.json`
 的 allow 規則會被忽略，`claude mcp list` 會顯示 `⏸ Pending approval`。
 完成後用 `claude mcp list` 確認 `slurm-gpu-cluster` 為 `✔ Connected`。

@@ -26,7 +26,15 @@
 
 ## Claude Code
 
-Claude Code 原生支援 remote HTTP MCP，不需要 Node.js／npx。在工作目錄建立
+Claude Code 原生支援 remote HTTP MCP，不需要 Node.js／npx。
+建議每人每台機器加一次 user scope，所有目錄都能用、不需 `.mcp.json` 核准，加完重開 session：
+
+```bash
+claude mcp add --scope user --transport http slurm-gpu-cluster http://192.168.51.48:8766/mcp
+```
+
+權限放 `~/.claude/settings.json`，細節見 [quick start](../mcp-quickstart.md#claude-code)。
+只想在單一目錄啟用時，改用 project scope：在工作目錄建立
 `.mcp.json`（或用 `claude mcp add -s project --transport http slurm-gpu-cluster http://192.168.51.48:8766/mcp`）：
 
 ```json
