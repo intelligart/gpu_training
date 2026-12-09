@@ -6,6 +6,43 @@
 
 [回首頁](../README.md) · [常見問題](../MCP_GUIDE.md#常見問題與停止條件) · [工具參考](mcp-tool-reference.md)
 
+## 交給 Claude 做（最快的方式）
+
+先完成[第 0 步](#0-開始前向-operator-取得)拿到 username，再開一個 Claude Code 對話，
+**把本頁全文貼上**（repo 是 private，Claude 不一定讀得到 GitHub 網址；本機有 clone 的話也可叫它讀
+`docs/onboarding.md`），接著貼下面的 prompt。中間有兩件事只能你自己做：**重開 session**，
+以及**在 GitHub 網頁上加 SSH key／接受 intelligart 邀請**。
+
+**第一段：設定連線**
+
+```text
+上面是我們團隊的 Slurm MCP onboarding 文件。我的 username 是 <你的 username>。
+請照第 1 步幫我設定 Claude Code：
+1. 執行 claude mcp add（user scope），再用 claude mcp list 確認。
+2. 把第 1 步列的 8 個權限合併進 ~/.claude/settings.json，保留裡面原有的設定，
+   改之前先備份；cancel_job 不要加。
+3. 完成後停下來，告訴我要重開 session，不要繼續後面的步驟。
+不要送或取消任何 job。
+```
+
+做完後**重開 Claude Code session**（VS Code：開新對話或 Reload Window），再開始第二段。
+
+**第二段：檢查並送第一個 smoke job**
+
+```text
+我是 <你的 username>，已完成 onboarding 第 1 步並重開 session。請照我們的 onboarding 文件：
+1. 第 2 步：呼叫 get_onboarding_guide、cluster_info、list_venvs、gpu_status，只讀，回報結果。
+   如果看不到 Slurm 工具，停下來告訴我，不要用 curl 或其他方式替代。
+2. 第 3 步：branch 用 main，選一台 gpu_status 顯示沒有其他程式在跑的 A6000 節點，
+   列出 submit_job 的完整參數讓我確認；我說好之後才送出。
+3. 送出後回報 source_commit（實際跑的 commit），確認 log_path 在我的 username 底下，
+   job 離開 list_jobs 後用 get_logs 讀完整 log，回報是否以「Training 完成！」結束。
+```
+
+看到 `Training 完成！` 就完成了基本 onboarding。之後要跑自己的程式，再照第 4–6 步請 Claude 協助；
+需要 SSH key 時 Claude 可以幫你產生，但**把 public key 加到 GitHub、接受組織邀請要你自己在網頁上做**，
+沒有合適的 venv 時找 Operator。
+
 ## 全貌
 
 ```text
@@ -85,7 +122,7 @@ claude mcp list
 ## 3. 送第一個 smoke job
 
 用 gpu_training 內建的單 GPU 測試，確認你的 username 能走完整條路。在 Claude Code 貼上
-（`<你的 username>` 換掉；SHA 用 `git ls-remote git@github.com:intelligart/gpu_training.git main` 取得）：
+（`<你的 username>` 換掉）。這一步還不需要你自己的 GitHub 權限：程式由平台去 clone。
 
 ```text
 用 Slurm MCP 送一個 onboarding smoke job，送出前先列出參數給我確認：
@@ -96,16 +133,17 @@ gpu=1
 nodelist=ia-ai-server-5
 job_name=<你的 username>-onboarding-smoke
 repo_url=git@github.com:intelligart/gpu_training.git
-branch=<main 的完整 40 字元 SHA>
+branch=main
 送出後用 list_jobs 追蹤，離開 queue 後用 get_logs 讀完整 log 回報結果。
 ```
 
 **做完的樣子：**
 
-- 送出回應的 `source_commit` 等於你給的 SHA；`log_path` 在 `logs/<你的 username>/` 底下
+- 送出回應有 `source_commit`（平台實際取用的完整 SHA）；`log_path` 在 `logs/<你的 username>/` 底下
 - 約 3–4 分鐘後 `get_logs` 結尾是 `Epoch 10/10 完成` 與 `Training 完成！`
 
 實例：job 552（`ia-ai-server-5`）、553（`ia-ai-server-4`）都以 `username=mcpdemo` 通過。
+Smoke test 用 `main` 即可；自己的 training 則一律填完整 SHA（第 4 步），結果才能重現。
 
 ## 4. 把自己的程式放進 intelligart
 
