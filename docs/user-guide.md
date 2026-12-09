@@ -73,7 +73,7 @@ claude mcp add --scope user --transport http slurm-gpu-cluster http://192.168.51
 
 `.mcp.json` 只放 `type` 與 `url`，不要加 `"tools": [...]` 等其他 client 欄位，
 否則 Claude Code 會整個略過該 server。工具限制改用 `.claude/settings.local.json`
-的 permissions（只讀與監控工具放 `allow`；`submit_job`／`cancel_job` 不放 allow 也不放
+的 permissions（只讀、監控工具與 `submit_job` 放 `allow`；`cancel_job` 不放 allow 也不放
 deny，每次執行前由本人確認）。`username` 只是自填稽核標籤，一律填自己的；`cancel_job`
 不檢查擁有者，只取消自己的 job。project-scope server
 第一次要在該目錄執行 `claude` 走信任／核准對話框，之後 `claude mcp list` 應顯示
@@ -184,6 +184,25 @@ Platform log 另存於 `/storage/Internal_NAS/logs/<username>/<submission-id>/`�
 
 目前 v1 的 engineer MCP 只有 `list_venvs`，沒有 `create_venv`。建立或更新 shared venv 是 Operator workflow，不應讓每位 engineer 直接修改共同環境。
 
+**目前規範：**
+
+| 項目 | 規則 |
+|---|---|
+| Python | 一律用 `/usr/bin/python3.10`（3.10.12）建立；現有 shared venvs 都是這個版本 |
+| 位置 | 直接在最終路徑 `/storage/Internal_NAS/venvs/<name>` 建立，`list_venvs` 才會列出 |
+| 命名 | `<project>-py310-<cuda>-v<NNN>`，例如 `my-training-py310-cu128-v001` |
+| 依賴 | 由 repo 內的 lock 檔安裝，可重建 |
+| 更新 | 已核准的 venv 不原地 upgrade；依賴改變就建 `v002` |
+| 核准 | 每個允許節點各跑一次 smoke job 通過後才給使用者 |
+
+**不要直接複製既有 venv 到新名稱或新路徑。** Venv 內寫死兩種路徑：`bin/python` 指向建立時的
+直譯器，`bin/activate` 的 `VIRTUAL_ENV` 與 `pip` 等 script 的 shebang 寫死 venv 自己的路徑。
+複製到別的路徑後 `activate`／`pip` 仍指向舊位置；在別台主機建的則可能缺直譯器。
+要以既有環境為基礎，請在新路徑重建並用同一份 lock 安裝。
+
+`list_venvs` 只列出目錄，不驗證內容；缺 `bin/activate` 的未完成目錄也會列出，
+送 job 時會被判定 `Invalid job venv`。
+
 建議命名包含 project、Python/CUDA compatibility 與版本，例如：
 
 ```text
@@ -194,7 +213,7 @@ Live API 雖有 `/venvs/create` schema，但目前 hardened systemd unit 沒有�
 
 ```bash
 umask 0027
-python3 -m venv /storage/Internal_NAS/venvs/my-training-py310-cu128-v001
+/usr/bin/python3.10 -m venv /storage/Internal_NAS/venvs/my-training-py310-cu128-v001
 ```
 
 接著依 repository 中的 exact lock 安裝並驗證：

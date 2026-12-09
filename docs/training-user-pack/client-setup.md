@@ -50,7 +50,7 @@ claude mcp add --scope user --transport http slurm-gpu-cluster http://192.168.51
 
 `.mcp.json` 只放 `type` 與 `url`，不要加 `"tools": [...]`，否則 Claude Code 會整個略過
 該 server。工具限制改用 `.claude/settings.local.json` 的 permissions：只讀與監控工具放
-`allow`；`submit_job`／`cancel_job` 不放 allow 也不放 deny，每次執行前由本人確認。
+`allow`，`submit_job` 也放 `allow`；`cancel_job` 不放 allow 也不放 deny，每次執行前由本人確認。
 `username` 只是自填稽核標籤，一律填自己的；`cancel_job` 不檢查擁有者，只取消自己的 job。project-scope
 server 第一次要在該目錄執行 `claude` 走信任／核准對話框，之後 `claude mcp list` 應顯示
 `✔ Connected`；不要手改 `~/.claude.json` 去繞過核准。詳見

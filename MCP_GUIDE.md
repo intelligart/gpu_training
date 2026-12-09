@@ -116,6 +116,7 @@ gpu=<核准數量>，mem=<host RAM>，output=<新的獨立路徑>。
 | Job 跑到不是自己的程式 | `repo_url` 留空會改用預設共用 checkout；每次明確填 `repo_url` 與完整 SHA |
 | `job_history` 在 job 結束後仍是 `submitted` | 該欄只記提交當下；看 `list_jobs` 是否已離開 queue，再用 `get_logs` 確認完成訊息 |
 | `mem` 大於目標節點的實體 RAM | 該節點無法滿足配置；依節點 RAM 調整，或請 Operator 核准其他節點 |
+| 自己在 NAS 上 `ls`／`cat` 自己的 log 或 output 顯示 `Permission denied` | Job 以 `hank` 執行，產生的目錄是 `hank:sudo` 且不開放其他帳號；log 用 `get_logs(job_id)` 讀，output 的確認寫在 command 結尾（例如 `ls -la "$OUT"`），需要取用檔案時找 Operator |
 | `username and venv are required` | 補齊使用者已確認值；不要從路徑或登入名稱猜測 |
 | Venv 有列出但 job 啟動失敗 | Listing 不驗證 worker interpreter/CUDA；保存 exact log，交 Operator |
 | `Invalid job venv on <node> … (activate/python/python3 required)` | Venv 的 `bin/python` 指向建立它那台的直譯器（例如 `/usr/bin/python3.12`），目標節點沒有；換用該節點可用的 venv，或請 Operator 依 [user-guide §5](docs/user-guide.md#5-建立-shared-venv) 重建 |
@@ -136,7 +137,9 @@ AI training/model/Python training script 仍只經 MCP。
 詳見 [成功案例／交接紀錄](docs/mcp-training-handoff-2026-10-20.md)；
 歷史 output 已存在，不可直接重送其中的 command。
 2026-12-02 的 job **550** 在 `ia-ai-server-5` 用 intelligart fork、共用 venv `ltx2`、
-`mem=100G` 與新 output 重現同一流程，見 [LTX-2 範例](docs/training-user-pack/example-ltx2.md)。
+`mem=100G` 與新 output 重現同一流程；2026-12-10 的 job **551** 以新使用者
+`username=mcpdemo`、user-scope Claude Code MCP 工具再跑一次，log／source／output 都分到 `mcpdemo`。
+見 [LTX-2 範例](docs/training-user-pack/example-ltx2.md)。
 
 這不驗證模型品質、所有 worker/default venv、real curl submission、新帳號 onboarding、
 取消/resume 或 per-user execution。Onboarding 的獨立 reviewer acceptance 仍待完成，

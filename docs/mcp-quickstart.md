@@ -20,7 +20,7 @@
 ## 2. 設定自己的 client
 
 選一種方式；以下已填入內部 MCP URL。已有其他 servers 時合併 entry，
-不要覆蓋整份設定。只讀工具直接允許；`submit_job`／`cancel_job` 可用，但每次執行前由本人確認。
+不要覆蓋整份設定。只讀工具與 `submit_job` 直接允許，設定完就能送 job；`cancel_job` 每次執行前由本人確認。
 
 ### VS Code／GitHub Copilot
 
@@ -55,7 +55,7 @@ claude mcp list   # 預期：slurm-gpu-cluster: http://192.168.51.48:8766/mcp (H
 
 工具權限放在 user settings `~/.claude/settings.json` 的 `permissions.allow`，
 內容與下方 project scope 的 `allow` 清單相同（不需要 `enabledMcpjsonServers`）。
-既有內容要保留，只把這 7 個工具名稱併進 `allow`。
+既有內容要保留，只把這 8 個工具名稱併進 `allow`。
 
 | 做法 | 適用 | 注意 |
 |---|---|---|
@@ -84,7 +84,7 @@ claude mcp list   # 預期：slurm-gpu-cluster: http://192.168.51.48:8766/mcp (H
 > `claude mcp list` 的 diagnostics 顯示警告。工具限制改用下方的 permissions。
 
 **設定工具權限。** Server 提供 9 個工具，其中 `submit_job`、`cancel_job` 會變更叢集狀態。
-在同一目錄建立未追蹤的 `.claude/settings.local.json`，只讀與監控工具直接允許：
+在同一目錄建立未追蹤的 `.claude/settings.local.json`，只讀、監控工具與 `submit_job` 直接允許：
 
 ```json
 {
@@ -97,15 +97,17 @@ claude mcp list   # 預期：slurm-gpu-cluster: http://192.168.51.48:8766/mcp (H
       "mcp__slurm-gpu-cluster__gpu_status",
       "mcp__slurm-gpu-cluster__list_jobs",
       "mcp__slurm-gpu-cluster__get_logs",
-      "mcp__slurm-gpu-cluster__job_history"
+      "mcp__slurm-gpu-cluster__job_history",
+      "mcp__slurm-gpu-cluster__submit_job"
     ]
   }
 }
 ```
 
-`submit_job` 與 `cancel_job` **刻意不放進 `allow`，也不放進 `deny`**：預設就能送 job，
-但每次呼叫時 Claude Code 會跳出確認，由你看過參數再按允許。不要把這兩個加進 `allow`，
-否則 AI 會不經確認直接送出或取消 job。
+**`submit_job` 放進 `allow`**：onboarding 完成後就能直接送 job，照 [LTX-2 範例](training-user-pack/example-ltx2.md)
+走一次不會卡在確認視窗。送出前仍要先讓 AI 列出參數摘要（見[送 job 前檢查](#送-job-前檢查)）。
+**`cancel_job` 刻意不放進 `allow`，也不放進 `deny`**：它只憑 `job_id`、不檢查擁有者，
+每次呼叫時 Claude Code 會跳出確認，由你核對是自己的 job 再按允許。不要把它加進 `allow`。
 工具名稱格式是 `mcp__<server 名稱>__<tool>`；若 `.mcp.json` 用了別的 server 名稱，這裡要一起改。
 
 > ⚠️ **`username` 只是自填的稽核標籤，沒有驗證。** 所有 job 在 Slurm 與 OS 層實際都以
