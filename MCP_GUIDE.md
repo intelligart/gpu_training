@@ -117,6 +117,7 @@ gpu=<核准數量>，mem=<host RAM>，output=<新的獨立路徑>。
 | `job_history` 在 job 結束後仍是 `submitted` | 該欄只記提交當下；看 `list_jobs` 是否已離開 queue，再用 `get_logs` 確認完成訊息 |
 | `mem` 大於目標節點的實體 RAM | 該節點無法滿足配置；依節點 RAM 調整，或請 Operator 核准其他節點 |
 | 自己在 NAS 上 `ls`／`cat` 自己的 log 或 output 顯示 `Permission denied` | Job 以 `hank` 執行，產生的目錄是 `hank:sudo` 且不開放其他帳號；log 用 `get_logs(job_id)` 讀，output 的確認寫在 command 結尾（例如 `ls -la "$OUT"`），需要取用檔案時找 Operator |
+| Log 開頭有 `slurmstepd…: error: couldn't chdir to '/opt/gpu-platform/releases/1.0.1'…going to /tmp instead` | 該節點沒有 MCP 服務的工作目錄；產生的 script 之後會 `cd` 到 run 目錄，**不影響 job**（job 553 在 `ia-ai-server-4` 照常完成）。只看程式本身的完成訊息判斷結果；修正見 `ISSUES.md` #5 |
 | `username and venv are required` | 補齊使用者已確認值；不要從路徑或登入名稱猜測 |
 | Venv 有列出但 job 啟動失敗 | Listing 不驗證 worker interpreter/CUDA；保存 exact log，交 Operator |
 | `Invalid job venv on <node> … (activate/python/python3 required)` | Venv 的 `bin/python` 指向建立它那台的直譯器（例如 `/usr/bin/python3.12`），目標節點沒有；換用該節點可用的 venv，或請 Operator 依 [user-guide §5](docs/user-guide.md#5-建立-shared-venv) 重建 |

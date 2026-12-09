@@ -58,6 +58,15 @@
 - Expected: 不完整的目錄不出現在 `list_venvs`，或刪除／依 `docs/user-guide.md` §5 重建；listing 至少過濾缺 `bin/activate`、`bin/python` 的目錄
 - Acceptance command: `list_venvs` 不再列出不完整目錄；若重建，於每個允許節點透過 Slurm MCP 送 smoke job（`import torch`、`torch.cuda.is_available()`）通過
 
+### #5 - 部分節點 log 出現 `couldn't chdir to /opt/gpu-platform/releases/1.0.1`
+
+- Status: open
+- Reporter: hank（帳號 `mcpdemo`），2026-12-10
+- Target repo / files: `gpu_training`; `slurm_server.py`（`/usr/bin/sbatch` 呼叫處）
+- Reproduction: Job 553（`nodelist=ia-ai-server-4`）log 開頭兩行 `slurmstepd-ia-ai-server-4: error: couldn't chdir to '/opt/gpu-platform/releases/1.0.1': No such file or directory: going to /tmp instead`；同參數 job 552 在 `ia-ai-server-5` 沒有。MCP 服務 `WorkingDirectory=/opt/gpu-platform/releases/1.0.1`（`deploy/platform-v1/systemd/slurm-mcp.service`），sbatch 未指定 `--chdir` 而沿用；`ia-ai-server-4` 沒有該目錄。產生的 script 之後 `cd` 到 run 目錄，job 正常完成
+- Expected: sbatch 明確指定所有節點都存在的工作目錄（例如 `--chdir` 為該 submission 的 `run_path` 或 log 目錄），log 不再出現 `error:` 行，避免使用者誤判失敗
+- Acceptance command: 修正部署後透過 Slurm MCP 對 `ia-ai-server-4` 與 `ia-ai-server-5` 各送一次 `test_case1_single_gpu.py` smoke，`get_logs` 無 `couldn't chdir`，且以 `Training 完成！` 結束
+
 ## 條目格式
 
 ```markdown

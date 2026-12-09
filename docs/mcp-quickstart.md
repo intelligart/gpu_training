@@ -268,20 +268,31 @@ Operator 核對 worker 路徑、環境與實際 occupancy，顯示摘要並取�
 5. **確認是否跑完看 `list_jobs` 與 `get_logs`。** `job_history` 的 Status 只記錄提交當下，
    job 結束後仍顯示 `submitted`。
 
-實際例子（job 546，2026-11-24 的 onboarding smoke test）：
+實際例子（job 552，2026-12-10 新使用者 `mcpdemo` 的 onboarding smoke test，
+用 user-scope Claude Code MCP 工具送出）：
 
 ```json
 {
   "command": "python3 -u test_case1_single_gpu.py",
-  "username": "hank",
+  "username": "mcpdemo",
   "venv": "yujong",
   "gpu": 1,
-  "job_name": "hank-onboarding-smoke",
+  "job_name": "mcpdemo-onboarding-smoke",
   "nodelist": "ia-ai-server-5",
   "repo_url": "git@github.com:intelligart/gpu_training.git",
-  "branch": "ac7aa01a85dd1837a7b304524c6f6cbbddf933e5"
+  "branch": "e2917df9c617f742a177e244e2f64c27fed7b5dd"
 }
 ```
+
+照抄時把 `username` 換成自己的、`branch` 換成 `main` 目前的完整 SHA。
+
+| Job | 節點 | username | 結果 |
+|---|---|---|---|
+| 546 | `ia-ai-server-5` | hank | 通過（2026-11-24 第一次 onboarding smoke） |
+| 552 | `ia-ai-server-5` | mcpdemo | 通過；log／run 目錄分到 `mcpdemo` |
+| 553 | `ia-ai-server-4` | mcpdemo | 通過；`yujong` 在兩台 A6000 節點都可用。Log 開頭有 `couldn't chdir to /opt/gpu-platform/releases/1.0.1` 警告，不影響結果（見[常見問題](../MCP_GUIDE.md#常見問題與停止條件)） |
+
+`list_jobs` 的 `User` 欄一律顯示 `hank`（實際執行身分）；`username` 反映在 `log_path`／`run_path`。
 
 送出回應中的 `source_commit` 應等於你給的 SHA；`run_path`、`log_path` 指出這次的
 checkout 與 log 位置。Job 離開 `list_jobs` 後，用 `get_logs` 看到
