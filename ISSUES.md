@@ -30,6 +30,34 @@
 - Expected: 可被 Slurm allocation 的 GPU 不存在未歸屬 process；若合法外部 workload 必須由 policy 排除、reserve 或 drain，scheduler availability 不得誤導 submission
 - Acceptance command: Owner 核准 node/impact/rollback 後，比對 `squeue`、`scontrol show node`、read-only GPU telemetry 與 process-to-job mapping；不得以未核准 kill/restart 作為修正，最後以低風險 MCP canary 驗證無 collision
 
+### #3 - 使用者讀不到自己 job 的 log 與 output
+
+- Status: open
+- Reporter: hank（以新使用者帳號 `mcpdemo` 驗證），2026-12-10
+- Target repo / files: cluster operations（NAS 群組與目錄權限）；`slurm_server.py` 產生 log／run 目錄與 sbatch script 的部分；`docs/training-user-pack/example-ltx2.md`、`MCP_GUIDE.md` FAQ
+- Reproduction: 以 `username=mcpdemo` 送 job 551（成功）。OS 帳號 `mcpdemo`（uid 1012，只在 `mcpdemo` 群組）對自己的產物全部 `Permission denied`：
+  - `/storage/Internal_NAS/logs/mcpdemo/`：`drwxr-s--- hank:sudo`，`slurm_551.out` 無法讀
+  - `/storage/Internal_NAS/slurm-runs/mcpdemo`：無法 stat
+  - `/storage/Internal_NAS/experiments/`（job 自建）：`drwxr-s--- hank:sudo`；output 內檔案為 `640`，`lora_weights_step_00005.safetensors` 為 `600`
+  - 原因：job 與服務都以 `hank` 執行，`UMask=0027`（`deploy/platform-v1/systemd/slurm-mcp.service`），群組沿用 `/storage/Internal_NAS` 的 setgid 群組 `sudo`；使用者不在 `sudo`，也不應為了讀檔加入 `sudo`
+  - 目前只能用 `get_logs` 讀 log；checkpoint 等檔案只能請 Operator 取出
+- Expected: 送 job 的使用者能讀（不需能改）自己 `logs/<username>/`、`slurm-runs/<username>/`、`experiments/<username>/` 下的檔案，且不必加入 `sudo` 群組。建議做法（由 Operator 決定）：
+  1. 建專用群組（例如 `slurm-users`），把使用者 OS 帳號與 `hank` 加入
+  2. 上述三個 root 改為 `hank:slurm-users`、`chmod 2750`（setgid 讓新目錄沿用群組）；既有 `<username>` 目錄一併 `chgrp -R`、`chmod -R g+rX`
+  3. 產生的 sbatch script 在 job 結束前（含失敗路徑，例如 `trap ... EXIT`）對該 job 的 output 與 log 目錄執行 `chgrp -R slurm-users` 與 `chmod -R g+rX`；只靠 umask 不夠，因為部分 writer 以 `600` 建檔（例：safetensors）
+  4. 文件中的「NAS 上 `Permission denied`，請用 `get_logs`」改為新的讀取方式
+  - 限制：同群組使用者看得到彼此的產物，與目前「目錄分隔是使用規範、不是安全隔離」一致；真正的 per-user 隔離見 ROADMAP 的 identity／job ownership 項目
+- Acceptance command: Owner 核准 node/impact/rollback 後套用；以非 `hank` 且不在 `sudo` 的帳號（例如 `mcpdemo`）透過 Slurm MCP 送一個小 job（寫 log 並在 `experiments/<username>/<project>/<run-id>/` 寫一個 `600` 檔案），結束後該帳號能 `cat` log、`ls` run／output 並讀取該檔案，但無法寫入；不屬於 `slurm-users` 的帳號仍無法讀
+
+### #4 - `list_venvs` 列出不完整的 venv `my-project-py310-cu128-v001`
+
+- Status: open
+- Reporter: hank，2026-12-10
+- Target repo / files: cluster operations（`/storage/Internal_NAS/venvs/`）；`slurm_server.py` venv listing
+- Reproduction: `list_venvs` 列出 `my-project-py310-cu128-v001`；該目錄 `bin/` 只有 `python`、`python3`、`python3.10`，沒有 `activate` 與 `pip`。平台送 job 時檢查 `bin/activate`（`slurm_server.py` venv validation），以此 venv 送出應會被判定 `Invalid job venv`
+- Expected: 不完整的目錄不出現在 `list_venvs`，或刪除／依 `docs/user-guide.md` §5 重建；listing 至少過濾缺 `bin/activate`、`bin/python` 的目錄
+- Acceptance command: `list_venvs` 不再列出不完整目錄；若重建，於每個允許節點透過 Slurm MCP 送 smoke job（`import torch`、`torch.cuda.is_available()`）通過
+
 ## 條目格式
 
 ```markdown
