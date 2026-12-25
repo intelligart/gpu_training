@@ -56,12 +56,12 @@ Python 3.12 建立，到 `ia-ai-server-5` 就無法啟動（job 547）。規則�
 
 ## 4. Output 放自己的 experiments 目錄
 
-路徑規則：`/storage/Internal_NAS/experiments/<username>/<project>/<run-id>/`。
+路徑規則：`/storage/Internal_NAS/slurm_workspace/users/<username>/experiments/<project>/<run-id>/`。
 本例在 job 內複製既有 YAML，只換 `output_dir`，目錄已存在就停止：
 
 ```bash
 set -euo pipefail
-OUT=/storage/Internal_NAS/experiments/mcpdemo/ltx2/20261210-lora5
+OUT=/storage/Internal_NAS/slurm_workspace/users/mcpdemo/experiments/ltx2/"$SLURM_JOB_ID"
 SRC=/storage/Internal_NAS/hank/ltx25-direct-1420cdde/configs/smoke-20261020-0040.yaml
 OLD=/storage/Internal_NAS/hank/ltx25-direct-1420cdde/run-20261020-0040
 if [ -e "$OUT" ]; then echo "STOP: $OUT already exists"; exit 1; fi

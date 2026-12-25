@@ -26,8 +26,8 @@ Git commit + approved venv + versioned dataset
 |---|---|---|
 | Code、config、tests、dependency lock | Git repository | Job 前 commit/push；提交完整 commit SHA |
 | Dataset、base checkpoint | `/storage/Internal_NAS/` | 不放 Git；使用 versioned path 與 checksum |
-| Shared venv | `/storage/Internal_NAS/venvs/<name>/` | Operator 建立、版本化，核准後不原地修改 |
-| Output、checkpoint | `/storage/Internal_NAS/experiments/` | 每個 Slurm job 使用獨立目錄 |
+| Shared venv | `/storage/Internal_NAS/slurm_workspace/shared/venvs/<name>/` | Operator 建立、版本化，核准後不原地修改 |
+| Output、checkpoint | `/storage/Internal_NAS/slurm_workspace/users/<username>/experiments/<project>/<run-id>` | [Migration guide](workspace-migration.md) |
 
 AI-assisted training 只使用內部 MCP `http://192.168.51.48:8766/mcp`，
 須有核准 VPN／內網 access；`8766` 是 MCP，`8765` 是 API，不可混用。
@@ -97,7 +97,7 @@ deny，每次執行前由本人確認）。`username` 只是自填稽核標籤�
 以上使用團隊核准的內部 MCP URL；只連線 client，不需安裝 MCP server。
 個人設定與 credentials 不提交到 Git，公開發佈文件前另做去識別。
 明文 HTTP 與 `--allow-http` 僅適用核准 VPN/private LAN；HTTPS profile 移除該旗標。
-已部署的 1.0.1 可先呼叫 `get_onboarding_guide`，或讀取
+From 1.0.1 onward, call `get_onboarding_guide` or read
 `slurm://guides/onboarding` resource / `slurm_onboarding` prompt；三者內容相同且不提交 job。
 只支援 tools 的 client 不需要 resources/prompts。
 此 endpoint 只允許受信任的 private LAN。設定完成後先執行 read-only 驗證：
@@ -112,7 +112,9 @@ deny，每次執行前由本人確認）。`username` 只是自填稽核標籤�
 
 提交前提供 username/program repo/ref/command、dataset（或明確「不需要」）、venv、
 GPU/memory、output/checkpoint/cache 摘要，取得本次明確確認後才呼叫既有 `submit_job`。
-Dataset/output 暫為 command 約定；backend 沒有這兩個結構化欄位或 worker path/GPU preflight。
+Dataset remains a command/config convention. Candidate 1.0.3 adds optional `output_dir`;
+there is still no worker path/GPU preflight. Check the deployed version before
+submitting: 1.0.2 uses the legacy layout; 1.0.3 rejects legacy output registrations.
 指南確認不是 backend authorization；實際 jobs 以 shared `hank` 執行，username 僅供稽核。
 沒有強制 dataset/venv 唯讀、sandbox 或跨使用者權限隔離；獨立 output 是使用規範。
 Slurm IDLE 不代表無手動 GPU processes。Bubblewrap、強制 writable paths 與 preflight 另案實作。
@@ -150,9 +152,9 @@ git rev-parse HEAD
 建議 NAS layout：
 
 ```text
-/storage/Internal_NAS/datasets/<project>/<dataset>/<version>/
-/storage/Internal_NAS/checkpoints/<project>/<model>/<version>/
-/storage/Internal_NAS/experiments/<username>/<project>/<slurm-job-id>/
+/storage/Internal_NAS/slurm_workspace/shared/datasets/<project>/<dataset>/<version>/
+/storage/Internal_NAS/slurm_workspace/shared/models/<project>/<model>/<version>/
+/storage/Internal_NAS/slurm_workspace/users/<username>/experiments/<project>/<run-id>
 ```
 
 每個 dataset version 建議包含：
@@ -167,18 +169,48 @@ dataset-v001/
 
 `manifest.json` 至少記錄 dataset 名稱、版本、建立日期、來源、license、sample count 與 preprocessing version。Job 開始前由 test code 檢查必要檔案可讀；training 不應修改 dataset 或 base checkpoint。
 
-Output 不要寫進 immutable source run directory。使用 Slurm job ID 建立獨立 output：
+Do not write output into immutable source. When candidate 1.0.3 artifact access is enabled,
+choose a new run-id before submission and use the exact same path in both places:
+
+```json
+{
+  "command": "python -u train.py --output /storage/Internal_NAS/slurm_workspace/users/alice/experiments/my-training/run-001",
+  "username": "alice",
+  "venv": "<approved-venv>",
+  "repo_url": "<approved-repository>",
+  "branch": "<pushed-full-commit-sha>",
+  "output_dir": "/storage/Internal_NAS/slurm_workspace/users/alice/experiments/my-training/run-001"
+}
+```
+
+This is an illustrative MCP argument object, not authorization to run it. The API creates
+the dedicated output root; do not pre-create it. Existing directories, namespace roots,
+traversal, symlink components and overlapping reservations fail before sbatch.
+The platform does not rewrite commands/config or automatically allocate a job-ID output.
+Without `output_dir`, old requests remain accepted with `output_registered=false` and
+an explicit warning; writing to an unregistered path has no artifact-access guarantee.
+
+After publication, ordinary `slurm-users` accounts can read registered logs/output,
+including 0600 checkpoints, but cannot create/write/delete files there. Group members
+can read each other's artifacts. This does not isolate shared-hank training commands.
+Only registered roots and necessary ancestors are published, not source/datasets/venvs.
+`artifact_access.state` is pending/published/error/stale/disabled; UTC Unix timestamps
+describe permission checks, not training completion. The healthy <=100-file acceptance
+target is 60 seconds after writes stop. Rollout and job 551 adoption remain separately
+gated; see [the Operator runbook](artifact-access-rollout.md).
+
+Legacy, unregistered output example using the runtime job ID (no read-access guarantee):
 
 ```bash
-output=/storage/Internal_NAS/experiments/hank/my-training/$SLURM_JOB_ID && \
+output=/storage/Internal_NAS/slurm_workspace/users/hank/experiments/my-training/$SLURM_JOB_ID && \
 mkdir -p "$output" && \
 python -u train.py \
   --config configs/train.yaml \
-  --data /storage/Internal_NAS/datasets/my-training/images/v001 \
+  --data /storage/Internal_NAS/slurm_workspace/shared/datasets/my-training/images/v001 \
   --output "$output"
 ```
 
-Platform log 另存於 `/storage/Internal_NAS/logs/<username>/<submission-id>/`，使用 `get_logs(job_id)` 查詢，不用 wildcard 猜檔名。
+Platform log 另存於 `/storage/Internal_NAS/slurm_workspace/users/<username>/logs/<submission-id>/`，使用 `get_logs(job_id)` 查詢，不用 wildcard 猜檔名。
 
 ## 5. 建立 shared venv
 
@@ -188,8 +220,8 @@ Platform log 另存於 `/storage/Internal_NAS/logs/<username>/<submission-id>/`�
 
 | 項目 | 規則 |
 |---|---|
-| Python | 一律用 `/usr/bin/python3.10`（3.10.12）建立；現有 shared venvs 都是這個版本 |
-| 位置 | 直接在最終路徑 `/storage/Internal_NAS/venvs/<name>` 建立，`list_venvs` 才會列出 |
+| Python | Use the approved interpreter available at the same path on all target nodes. |
+| 位置 | Build in `slurm_workspace/_system/venv-builds/<name>`; publish a link in `shared/venvs` only after acceptance. |
 | 命名 | `<project>-py310-<cuda>-v<NNN>`，例如 `my-training-py310-cu128-v001` |
 | 依賴 | 由 repo 內的 lock 檔安裝，可重建 |
 | 更新 | 已核准的 venv 不原地 upgrade；依賴改變就建 `v002` |
@@ -209,17 +241,35 @@ Platform log 另存於 `/storage/Internal_NAS/logs/<username>/<submission-id>/`�
 my-training-py310-cu128-v001
 ```
 
+The shared-environment policy from the newer upstream guide is retained:
+
+- Build at the final NAS path with `/usr/bin/python3.10` (currently 3.10.12 on the approved
+  A6000 nodes); names include project, Python, CUDA compatibility and version.
+- Install from the repository lock. Never move/copy an existing venv to a new name:
+  interpreter links, activation scripts and entrypoint shebangs embed paths.
+- Do not modify an approved venv in place; build `v002` for dependency changes.
+- Other Python versions require an Operator-provided interpreter at the same NAS path
+  on every allowed worker. A NAS venv does not carry its interpreter with it.
+- Inspect `readlink -f "$venv/bin/python"` and `pyvenv.cfg`, then obtain approval for a smoke
+  job on every allowed node before approving the environment.
+- Historical jobs 547/548 rejected a Python 3.12 environment on server5; shared Python 3.10
+  `ltx2` passed there in job 549. These examples do not certify every current worker.
+
+Candidate discovery now excludes missing/unreadable activation scripts and broken or
+non-executable python/python3. Pip is not a minimum discovery requirement. Listing does
+not execute Python and does not prove worker/CUDA compatibility; I/O failures are errors.
+
 Live API 雖有 `/venvs/create` schema，但目前 hardened systemd unit 沒有授權 service 寫入 venv root，因此它不是已支援的建立入口。Operator 在 controller 的受控 shell 建立空環境：
 
 ```bash
 umask 0027
-/usr/bin/python3.10 -m venv /storage/Internal_NAS/venvs/my-training-py310-cu128-v001
+/usr/bin/python3.10 -m venv /storage/Internal_NAS/slurm_workspace/_system/venv-builds/my-training-py310-cu128-v001
 ```
 
 接著依 repository 中的 exact lock 安裝並驗證：
 
 ```bash
-venv=/storage/Internal_NAS/venvs/my-training-py310-cu128-v001
+venv=/storage/Internal_NAS/slurm_workspace/_system/venv-builds/my-training-py310-cu128-v001
 "$venv/bin/python" -m pip install -r requirements.lock
 "$venv/bin/python" -m pip check
 "$venv/bin/python" -m pip freeze > environment.freeze.txt
@@ -229,7 +279,7 @@ venv=/storage/Internal_NAS/venvs/my-training-py310-cu128-v001
 
 **Venv 不自帶 Python。** `bin/python` 只是指向建立時那台主機的直譯器；venv 放在 NAS
 所有節點都看得到，不代表每台都能執行。建立時用**每個允許節點都有、且路徑相同**的直譯器：
-目前 A6000 節點的系統 Python 是 `/usr/bin/python3.10`（3.10.12），現有 shared venvs 都用它建立。
+Legacy environments may use `/usr/bin/python3.10`; ANCHOR1 uses NAS CPython 3.12.3.
 需要其他版本時，把直譯器本身也放在 NAS（例如 uv 安裝到 NAS 的 Python），不要用只有單一節點才有的系統 Python。
 
 建立後驗證：
@@ -297,21 +347,21 @@ Test 應驗證 `WORLD_SIZE=2`、每個 rank 的 CUDA device 不同，並完成�
 1 GPU command：
 
 ```bash
-output=/storage/Internal_NAS/experiments/hank/my-training/$SLURM_JOB_ID && \
+output=/storage/Internal_NAS/slurm_workspace/users/hank/experiments/my-training/$SLURM_JOB_ID && \
 mkdir -p "$output" && \
 python -u train.py --config configs/train.yaml \
-  --data /storage/Internal_NAS/datasets/my-training/images/v001 \
+  --data /storage/Internal_NAS/slurm_workspace/shared/datasets/my-training/images/v001 \
   --output "$output"
 ```
 
 2 GPU command：
 
 ```bash
-output=/storage/Internal_NAS/experiments/hank/my-training/$SLURM_JOB_ID && \
+output=/storage/Internal_NAS/slurm_workspace/users/hank/experiments/my-training/$SLURM_JOB_ID && \
 mkdir -p "$output" && \
 torchrun --standalone --nproc_per_node=2 train.py \
   --config configs/train.yaml \
-  --data /storage/Internal_NAS/datasets/my-training/images/v001 \
+  --data /storage/Internal_NAS/slurm_workspace/shared/datasets/my-training/images/v001 \
   --output "$output"
 ```
 

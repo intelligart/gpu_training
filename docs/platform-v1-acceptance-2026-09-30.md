@@ -1,6 +1,49 @@
 # GPU Platform v1 rollout 與 canary acceptance record
 
-狀態：implementation fixed；非實作者 reviewer verification pending。
+狀態：verified。本文前半保留 2026-09-30 初始 rollout 的歷史狀態；目前 network boundary 以後述 trusted-VPN addendum 為準。
+
+## 2026-10-01 trusted-VPN profile addendum
+
+Owner 核准後，完整 Dashboard/API 從 loopback 改為精確綁定 controller private IP；MCP 維持原 private-IP endpoint。Runtime Python source、service venv 與 release symlink 未變，只安裝 systemd drop-ins 並重啟 `slurm-api.service`、`slurm-mcp.service`；未重啟 Slurm daemon、worker 或 Munge。
+
+| 欄位 | 目前狀態 |
+|---|---|
+| Dashboard/API | `192.168.51.48:8765`，保留 `POST /submit` 與 `DELETE /cancel/{job_id}` |
+| MCP | `http://192.168.51.48:8766/mcp` |
+| API drop-in | `/etc/systemd/system/slurm-api.service.d/10-vpn-bind.conf` |
+| MCP drop-in | `/etc/systemd/system/slurm-mcp.service.d/10-vpn-backend.conf` |
+| Backup | `/opt/gpu-platform/backups/20261001T003959CST-vpn-api-bind` |
+| Source record | commit `30874a09f5f4e355cbbc22b080debef477f7dd1d`、`TEAM_LOG.md` 的 2026-09-30T16:48Z entry |
+
+目前只在 trusted VPN/private network 使用；完整 API 尚無 SSO/RBAC 或 per-user Slurm ownership enforcement，不得公開到 Internet。一般 AI client 仍只註冊 MCP endpoint，不把 raw API 設成 agent action 或 fallback。
+
+可重跑的 current-state read-only checks：
+
+```bash
+curl --fail --silent --show-error http://192.168.51.48:8765/health
+curl --fail --silent --show-error --output /dev/null --write-out '%{http_code}\n' http://192.168.51.48:8765/
+curl --fail --silent --show-error http://192.168.51.48:8765/openapi.json \
+  | jq -e '.paths["/submit"].post and .paths["/cancel/{job_id}"].delete'
+bash deploy/platform-v1/smoke-mcp.sh
+systemctl is-active slurm-api.service slurm-mcp.service slurmctld.service
+scontrol ping
+ss -H -ltn '( sport = :8765 or sport = :8766 )'
+```
+
+預期只有 `192.168.51.48:8765` 與 `192.168.51.48:8766` listeners；`127.0.0.1:8765` 是初始 rollout 歷史狀態，不再是 current health endpoint。
+
+## 2026-10-05 independent reviewer verification
+
+| 欄位 | 結果 |
+|---|---|
+| Reviewer | `Explore independent reviewer` |
+| Evidence timestamp | `2026-10-05T04:16:16Z` |
+| Verdict | `PASS WITH NON-BLOCKING LIMITATIONS` |
+| Authorization | 可將 `launch-platform-v1` 標為 verified，並進行 main spec sync 與 archive |
+
+Reviewer 依 machine-captured read-only evidence 確認：OpenSpec artifacts 與 17/17 tasks 完成；Wave、deployment、runbook 與 whitespace validators 通過；MCP protocol smoke、API health、Dashboard、OpenAPI routes、精確 private-IP listeners、三個 services、controller ping 與 `NRestarts=0` 均符合預期；runtime code 與 immutable release 一致；canary 的 request payload、固定 source commit 與 exact CUDA log 仍可讀；initial rollback release 與 backup 存在。
+
+兩項限制不阻擋驗收：job `534` 已從 controller memory 清除且 accounting storage 未啟用，因此 terminal state 依 contemporaneous acceptance record、immutable run 與 exact log 驗證；VPN profile backup 為 `root:root` mode `0750`，reviewer 無法在非特權 read-only session 列出內容，但目錄 metadata、deployed drop-ins、effective systemd configuration 與 live behavior 均已確認。
 
 ## 核准與範圍
 

@@ -67,6 +67,17 @@
 - Expected: sbatch 明確指定所有節點都存在的工作目錄（例如 `--chdir` 為該 submission 的 `run_path` 或 log 目錄），log 不再出現 `error:` 行，避免使用者誤判失敗
 - Acceptance command: 修正部署後透過 Slurm MCP 對 `ia-ai-server-4` 與 `ia-ai-server-5` 各送一次 `test_case1_single_gpu.py` smoke，`get_logs` 無 `couldn't chdir`，且以 `Training 完成！` 結束
 
+## OpenSpec-tracked fixes
+
+The implementations for local issues 3 and 4 are tracked
+by [fix-venv-discovery-and-job-artifact-access](openspec/changes/fix-venv-discovery-and-job-artifact-access/tasks.md),
+with independent acceptance still pending. Status: **fixed, pending independent
+verification** (17/18). Release1.0.2 is active; success562 and intentional
+nonzero563 passed actual-account access/read-only/outsider/checksum acceptance
+within13 seconds. Evidence and the remaining reporter/reviewer procedure are in
+[the rollout runbook](docs/artifact-access-rollout.md). No verified/archive claim;
+the unrelated local issues1/2 above are not changed by this status.
+
 ## 條目格式
 
 ```markdown

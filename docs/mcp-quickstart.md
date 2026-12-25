@@ -112,7 +112,7 @@ claude mcp list   # 預期：slurm-gpu-cluster: http://192.168.51.48:8766/mcp (H
 
 > ⚠️ **`username` 只是自填的稽核標籤，沒有驗證。** 所有 job 在 Slurm 與 OS 層實際都以
 > 同一個共用帳號執行；`job_history` 的 `User` 欄與工作目錄
-> `/storage/SSD2/slurmjob/<username>/` 是靠 `submit_job` 的 `username` 參數區分的。
+> `/storage/Internal_NAS/slurm_workspace/users/<username>/runs/` 是靠 `submit_job` 的 `username` 參數區分的。
 > 一律填 Operator 確認過的**你自己的** username，不要沿用別人的或共用帳號名稱。
 > `cancel_job` 只憑 `job_id`、不檢查擁有者：只取消自己的 job，取消前先用
 > `list_jobs`／`job_history` 確認該 job 的 `User` 是你。
@@ -186,10 +186,10 @@ claude mcp list   # 預期：slurm-gpu-cluster: http://192.168.51.48:8766/mcp (H
 | 內容 | 放置位置 | 誰準備／注意事項 |
 |---|---|---|
 | 程式、一般 config、dependency lock | [intelligart](https://github.com/intelligart) 組織底下的 Git repository | 使用者先 commit／push，提供 `repo_url` 和已推送的完整 commit SHA |
-| Training venv | `/storage/Internal_NAS/venvs/<環境名稱>/` | Operator 建立、版本化並核准；MCP 用 `list_venvs` 查詢 |
-| Dataset | `/storage/Internal_NAS/datasets/<project>/<dataset>/<version>/` | 使用者與 Operator 確認 worker 可讀、版本與所需容量 |
-| Base model weights／輸入 checkpoint | `/storage/Internal_NAS/checkpoints/<project>/<model>/<version>/` | 不放 Git，不在 job 中修改共享輸入 |
-| Output、產生的 checkpoint／cache | `/storage/Internal_NAS/experiments/<username>/<project>/<run-id>/` | 每次實驗使用新的獨立目錄，並在 command/config 明確指定 |
+| Training venv | `/storage/Internal_NAS/slurm_workspace/shared/venvs/<環境名稱>/` | Operator 建立、版本化並核准；MCP 用 `list_venvs` 查詢 |
+| Dataset | `/storage/Internal_NAS/slurm_workspace/shared/datasets/<project>/<dataset>/<version>/` | 使用者與 Operator 確認 worker 可讀、版本與所需容量 |
+| Base model weights／輸入 checkpoint | `/storage/Internal_NAS/slurm_workspace/shared/models/<project>/<model>/<version>/` | 不放 Git，不在 job 中修改共享輸入 |
+| Output、產生的 checkpoint／cache | `/storage/Internal_NAS/slurm_workspace/users/<username>/experiments/<project>/<run-id>/` | 每次實驗使用新的獨立目錄，並在 command/config 明確指定 |
 
 以上 NAS 子目錄是建議規劃，**不是已建立或已授權可寫的保證**；
 由 Operator 確認掛載、權限與空間。Username 仍是 audit label，分目錄不等於安全隔離。
@@ -247,7 +247,12 @@ gpu=<核准數量>，mem=<host RAM>，job_name=<實驗名稱>
 
 使用 [training 遷移資料卡](training-user-pack/migration-card.md) 整理 repo/full commit、
 command、dataset/config、venv、GPU/host RAM、獨立 output 與成功／停止條件。
-Dataset/output 是 command/config 的內容，不是額外的 MCP tool 參數；
+Dataset remains in command/config. Candidate 1.0.3 adds optional `output_dir` to register
+a new dedicated experiments path. See [workspace migration](workspace-migration.md)
+before switching from 1.0.2: old registrations are rejected for new jobs.
+It requires separate Operator activation and must match the command/config output.
+Do not pre-create or reuse the registered directory. Without registration, the response
+warns that arbitrary command output is not covered.
 不需要指定 node 時留給 Slurm 排程，`nodelist` 只有 Operator 核准時才指定。
 Operator 核對 worker 路徑、環境與實際 occupancy，顯示摘要並取得本次明確確認後，
 才呼叫 [submit_job](mcp-tool-reference.md#submit_job) 一次。不要覆寫舊 output。
@@ -264,7 +269,7 @@ Operator 核對 worker 路徑、環境與實際 occupancy，顯示摘要並取�
 3. **`branch` 填已 push 的完整 commit SHA。** 平台只拿得到 remote 上的 commit，
    本機未 commit／未 push 的修改不會帶進去。
 4. **`command` 的路徑相對於 repo 根目錄。** 每個 job 會在
-   `/storage/Internal_NAS/slurm-runs/<username>/<submission_id>/` checkout 該 commit 並從這裡執行。
+   `/storage/Internal_NAS/slurm_workspace/users/<username>/runs/<submission_id>/` checkout 該 commit 並從這裡執行。
 5. **確認是否跑完看 `list_jobs` 與 `get_logs`。** `job_history` 的 Status 只記錄提交當下，
    job 結束後仍顯示 `submitted`。
 
@@ -302,3 +307,14 @@ checkout 與 log 位置。Job 離開 `list_jobs` 後，用 `get_logs` 看到
 
 已成功的 LTX-2.5 五步案例見 [job 545 交接紀錄](mcp-training-handoff-2026-10-20.md)；
 其歷史 output 已存在，不可直接重送。MCP 不可用時停止，不走 local/raw fallback。
+Upstream also records user-scope `mcpdemo` onboarding jobs 551/552/553.
+These are historical execution examples, not proof of Linux read access or current readiness.
+Always supply the confirmed `repo_url` (the team's platform Git access uses intelligart
+repositories), a pushed full commit SHA, and a fresh output. An omitted repository can
+select the platform's default source instead of your program.
+
+After approved artifact-access activation, `slurm-users` members can read each other's
+published artifacts but cannot write them. `published` is only the last permission scan;
+it does not prove training completion. New 0600 files may wait for the next scan.
+See [the gated rollout](artifact-access-rollout.md); no group/service changes are part
+of this read-only quick start.

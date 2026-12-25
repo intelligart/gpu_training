@@ -189,16 +189,18 @@ venv（裡面寫死了路徑，複製後會壞）。規則：用 `/usr/bin/pytho
 | `gpu` | 需要幾張填幾張（1–7）；`gpu=2` 不會自動變成多卡訓練 |
 | `mem` | 主機記憶體，不是 GPU 記憶體；不能超過節點實體 RAM（`ia-ai-server-5` 約 123 GB） |
 
-**Output：** 一律放 `/storage/Internal_NAS/experiments/<username>/<project>/<run-id>/`，
-每次用新的 `<run-id>`，在 command 裡寫「目錄已存在就停止」，不要覆蓋舊結果。
+**Output：** 一律放 `/storage/Internal_NAS/slurm_workspace/users/<username>/experiments/<project>/<run-id>/`，
+Use a fresh run ID. With `output_dir`, the platform creates the directory;
+do not reject its existence or create it again. See [migration](workspace-migration.md).
 
 ## 6. 自己的第一次短跑 training
 
-把 steps／資料量縮小，確認整條路能跑完，再排正式訓練。Command 建議固定這個結構：
+The following short-run example omits `output_dir` and manages its own directory.
+Its outputs are not registered for shared access.
 
 ```bash
 set -euo pipefail
-OUT=/storage/Internal_NAS/experiments/<username>/<project>/<run-id>
+OUT=/storage/Internal_NAS/slurm_workspace/users/<username>/experiments/<project>/<run-id>
 if [ -e "$OUT" ]; then echo "STOP: $OUT already exists"; exit 1; fi
 mkdir -p "$OUT"
 git rev-parse HEAD                      # 證明跑的是哪個 commit

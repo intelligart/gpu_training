@@ -12,15 +12,17 @@
 
 | 項目 | 已記錄版本／行為 | 權威來源與限制 |
 |---|---|---|
-| 平台 artifact | `1.0.1`，後續有 MCP GPU hotfix | [manifest](deploy/platform-v1/artifact.json) 與 [部署紀錄](docs/release-1.0.1-test-deployment.md)；原 tarball hash 不等於 hotfix 後完整 installed 身份 |
-| Guide 內容 | `1.0.0` | [onboarding.py](onboarding.py)；不是平台版本 |
+| 平台 artifact | Last recorded deployment: `1.0.2`; candidate: `1.0.3` | [manifest](deploy/platform-v1/artifact.json), [previous deployment](docs/release-1.0.1-test-deployment.md), [gated rollout](docs/artifact-access-rollout.md); a candidate is not a running-version claim |
+| Guide 內容 | `1.2.0` in candidate source | [onboarding.py](onboarding.py); not the platform version |
 | MCP SDK | `2.2.0` | [service dependency lock](deploy/platform-v1/requirements-service.lock)；不是平台或協定版本 |
 | MCP protocol | Initialize 時協商；現有 smoke 請求 `2025-06-18` | [smoke](deploy/platform-v1/smoke-mcp.sh)；不宣稱只支援或已測遍其他版本 |
 | Remote transport | Streamable HTTP | [server source](mcp_server.py)；CLI 保留的 `--sse` 名稱不代表 legacy SSE transport |
 
 Source checkout、Git HEAD、build artifact、installed 檔案與 running service 是不同事實。
 目前沒有 `server_info`／版本查詢 tool；需要 runtime 版本或 checksum 時交由 Operator 核對，
-不要把 MCP SDK 的初始化資訊當成平台 release 證明。本次文件更新不提升 runtime guide 或 artifact 版本。
+不要把 MCP SDK 的初始化資訊當成平台 release 證明。
+Candidate 1.0.3 adds static venv filtering and optional artifact registration; production
+group/NAS migration and service activation require separate approval.
 
 ### Client 能力
 
@@ -72,7 +74,10 @@ Server source 亦有 stdio 模式，但一般使用者不需要另啟本機 serv
 4. AI 顯示摘要，取得本次明確確認，再呼叫 `submit_job` 一次。
 5. 保存 submission/job ID、初始 status 與完整 source commit，追蹤 exact log 和產物。
 
-Dataset/output 仍在 command/config，不是獨立 tool 欄位。
+Dataset remains in command/config. Candidate 1.0.3 adds optional `output_dir` registration
+after Operator enablement; the command/config must write that same fresh NAS path.
+Existing requests without it remain accepted with `output_registered=false` and a warning.
+This is not automatic managed-output or automatic job-ID allocation.
 建議固定已 push 的完整 Git commit；NAS YAML 也可用，但須另記其版本／內容與新 output，
 不假裝 YAML 已包含在 Git source。平台會產生 Slurm batch script，不要求使用者另外複製 runner。
 `gpu=2` 不會自動變成 DDP；`mem` 是 host RAM，不是 GPU VRAM。
@@ -99,6 +104,9 @@ gpu=<核准數量>，mem=<host RAM>，output=<新的獨立路徑>。
   Slurm terminal state 分別保存。
 - 目前沒有獨立 `job_status` tool。資訊不足交由 Operator 向 Slurm 核對；
   accounting 關閉或歷史已清除時如實標 unknown，不從 queue 消失推斷成功。
+- Candidate submit/history expose `artifact_access.state`: pending, published, error, stale
+  or disabled, with UTC Unix timestamps. Published describes the last permission scan only,
+  not terminal training state. New private files may wait for the next scan.
 - 取消先核對自己的 job ID/name/submission，再明確確認 `cancel_job`；
   request accepted 不等於已確認取消完成。
 
@@ -149,5 +157,9 @@ AI training/model/Python training script 仍只經 MCP。
 目前限受信任 VPN/private network；username 僅為 audit label，shared service identity
 不等於跨節點 UID/GID 已一致。沒有 sandbox、強制 dataset/venv 唯讀、worker preflight、
 SSO/RBAC 或跨使用者 ownership enforcement。獨立 output/cache 是使用規範，不是安全隔離。
+After approved activation, ordinary `slurm-users` members can read each other's published
+logs/output but cannot write them. Shared-hank jobs remain owners and are not isolated.
+The publisher does not grant access to source, datasets or venvs. See the
+[artifact-access rollout and rollback gates](docs/artifact-access-rollout.md).
 內部 MCP URL 經 Owner 核准記錄於本文件；tokens／credentials 與個人設定只放本機。
 未來公開文件另做去識別；公開說明網站不代表可以公開 MCP/API。

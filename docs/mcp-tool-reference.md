@@ -25,7 +25,7 @@
 
 **參數：無。** Arguments：`{}`。
 
-回傳完整 zh-TW Markdown 指南，含 `Guide version: 1.0.0`、必要資料、確認／追蹤範本及
+回傳完整 Markdown 指南，candidate 含 `Guide version: 1.2.0`、必要資料、確認／追蹤範本及
 pilot 限制。只讀共用內容，不查 host/backend、不寫 metadata、不提交或取消。
 Guide version 是內容版本，不是平台 artifact 或 MCP SDK 版本。
 
@@ -49,7 +49,11 @@ Node error、缺 device telemetry 或格式錯誤不應被當作「GPU 空閒」
 
 **參數：無。** Arguments：`{}`。
 
-回傳 shared NAS venv 的名稱與路徑，或 `No venvs found.`。
+The API lists only structurally valid shared venvs and separately diagnoses excluded
+directories. Readable activate and executable python/python3 are required; pip is not.
+The updated API skips names beginning with `_` (such as `_interpreters`) in both
+lists. Reserve this prefix for internal storage. Explicit paths are unaffected.
+Discovery never executes an interpreter. A missing root is a warning; I/O failure is an error.
 清單不是使用者的所有 conda/venv，也不是每個 worker 上 activate／interpreter／CUDA 的驗證。
 Operator 核准的完整環境路徑不一定在此清單；先確認再使用，不原地 pip install。
 
@@ -77,6 +81,8 @@ Pending/running queue 不是完整歷史；queue 消失不能證明成功、失�
 requested nodelist 的文字表格，或 `No job history.`；不是分頁或 per-user 授權介面。
 Status 是記錄中的值，不保證已同步 Slurm terminal state；Node 欄亦不保證是實際 allocation。
 完整 source commit 應保存 submission 回應，不從短版顯示推斷。
+Candidate history also shows the exact registered output, output_registered, artifact
+publication state, last check and errors. Publication is independent of training status.
 
 ```json
 {"limit": 20}
@@ -98,6 +104,12 @@ log 有 training 字樣也不證明 terminal success 或 checkpoint 品質。
 
 ## submit_job
 
+See [workspace migration](workspace-migration.md) for the new required output layout.
+
+The updated API passes the submission's prepared NAS `run_path` to `sbatch`
+as `--chdir`. Workers start in the same directory the generated script uses,
+without needing the API host's local release directory.
+
 先整理完整摘要，確認 username/venv、程式與資料、資源影響、獨立 output 和停止方式，
 再取得本次明確確認。以下是互動指引，**不是 backend authorization gate**。
 
@@ -112,9 +124,14 @@ log 有 training 字樣也不證明 terminal success 或 checkpoint 品質。
 | `repo_url` | string | 否 | `""` | Git source URL；新實驗建議明確提供 |
 | `branch` | string | 否 | `"main"` | Requested Git ref，建議已推送的完整 commit SHA |
 | `mem` | string | 否 | `""` | Host RAM，例如 `32G`，不是 GPU VRAM；空值由 backend 決定 |
+| `output_dir` | string | No | `""` | Candidate 1.0.3: new `slurm_workspace/users/<username>/experiments/<project>/<run-id>`; requires Operator enablement |
 
 `gpu=2` 不會自動啟動 DDP，也不代表 multi-node。Nodelist 不是實體 GPU index。
-沒有 `dataset`、`output`、`dry_run`、preflight 或 timeout 的獨立參數；
+There is no `dataset`, `output`, `dry_run`, preflight or timeout argument.
+Optional `output_dir` is registration, not a command adapter: command/config must write
+that same path. Existing/overlapping outputs, namespace roots, unsafe links/owners and
+cross-filesystem paths fail before sbatch. While disabled, explicit registration fails.
+Omitting it preserves old requests with output_registered=false and a warning.
 若需 command timeout，納入經核准的 command，不捏造 Slurm allocation TimeLimit。
 
 ```json
@@ -145,6 +162,13 @@ log 有 training 字樣也不證明 terminal success 或 checkpoint 品質。
 使用 Git source 時核對完整 `source_commit`。`submitted` 只表示提交回應，
 不表示模型開始、完成或品質驗證。Source 只包含可取得的 Git commit，不會自動帶入未提交檔案。
 提交可能已建立 job，但 client timeout 或 metadata 寫入失敗；先核對，不直接 retry。
+Candidate responses/history add output_dir, artifact_manifest_path, output_registered
+and artifact_access (pending/published/error/stale/disabled, UTC Unix timestamps).
+Published means the last successful permission scan only; new private files may wait
+for the next scan. A check older than 60 seconds becomes stale.
+Successfully published files are readable, not writable, by ordinary slurm-users members;
+members can read each other's artifacts. Shared-hank jobs remain owners, not isolated users.
+No automatic job-ID output allocation or source/dataset/venv publication is implied.
 
 ## cancel_job
 

@@ -42,8 +42,8 @@ Local SSD (writable, 每台各自獨立)
 ### Step 1：準備
 
 1. **程式碼**放 GitHub repo（任何 Python 訓練腳本）
-2. **資料**放 Internal NAS（路徑自由，例如 `/storage/Internal_NAS/ryan/my_dataset/`）
-3. **Venv**：用共用的或請 admin 在 `/storage/Internal_NAS/venvs/` 建一個
+2. **Data**: see the [workspace migration guide](docs/workspace-migration.md) before switching paths.
+3. **Venv**: select a published name from `list_venvs`.
 
 ### Step 2：確認 GPU 可用
 
@@ -64,7 +64,7 @@ Local SSD (writable, 每台各自獨立)
 
 | 欄位 | 填什麼 | 範例 |
 |------|--------|------|
-| **Command** | 你的訓練指令 | `python train.py --data /storage/Internal_NAS/ryan/my_dataset --lr 1e-4` |
+| **Command** | 你的訓練指令 | `python train.py --data /storage/Internal_NAS/slurm_workspace/users/ryan/datasets/my_dataset --lr 1e-4` |
 | **Username** | 你的名字 | `ryan` |
 | **Job Name** | 任意名稱 | `my-experiment` |
 | **GPU Count** | 需要幾張 GPU | `1` |
@@ -80,7 +80,7 @@ Local SSD (writable, 每台各自獨立)
 curl -X POST http://ia-ai-server-5:8765/submit \
   -H "Content-Type: application/json" \
   -d '{
-    "command": "python train.py --data /storage/Internal_NAS/ryan/my_dataset --lr 1e-4 --epochs 50",
+    "command": "python train.py --data /storage/Internal_NAS/slurm_workspace/users/ryan/datasets/my_dataset --lr 1e-4 --epochs 50",
     "username": "ryan",
     "gpu": 1,
     "job_name": "my-experiment",
@@ -118,7 +118,7 @@ curl -X POST http://ia-ai-server-5:8765/submit \
 放到 NAS 上你的資料夾：
 
 ```
-/storage/Internal_NAS/slurm_workspace/<你的名字>/datasets/<資料集名稱>/
+/storage/Internal_NAS/slurm_workspace/users/<username>/datasets/<dataset>/
     dataset.json
     videos/
         clip1.mp4
@@ -216,7 +216,7 @@ Dashboard 的 GPU Status 看看是不是所有 GPU 都被佔了。等其他人�
 看 Dashboard Job Queue 的 Node 欄位，或 log 輸出。結果在那台機器的 `/storage/SSD2/slurmjob/<username>/` 下。
 
 ### Q: 需要特殊 Python 套件怎麼辦？
-請 admin 在 `/storage/Internal_NAS/venvs/` 建一個新的 venv，或者在你的 training script 開頭加 `pip install`。
+Ask the Operator for a new version. Never install packages into a published environment.
 
 ### Q: 我的資料一定要放 Internal NAS 嗎？
 是的。Internal NAS 是所有節點都能讀取的共用儲存空間。你不知道 Slurm 會把任務分到哪台，所以資料必須放在每台都看得到的地方。
