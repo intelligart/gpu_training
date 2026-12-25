@@ -136,3 +136,69 @@ class JobEnvironmentTests(unittest.TestCase):
             result = self.run_environment(str(venv), "fixture-node", {})
             self.assertNotEqual(result.returncode, 0)
             self.assertNotIn("USER_COMMAND_REACHED", result.stdout)
+
+
+class VenvDiscoveryTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.legacy = Path(temporary.name)
+        legacy = patch.object(slurm_server, "LEGACY_VENVS_BASE", self.legacy)
+        legacy.start()
+        self.addCleanup(legacy.stop)
+
+    def test_dual_root_resolution_rejects_ambiguous_names(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            slurm_server, "VENVS_BASE", Path(temporary)
+        ):
+            current = Path(temporary) / "model"
+            old = self.legacy / "model"
+            old.mkdir()
+            self.assertEqual(slurm_server.resolve_venv("model"), str(old))
+            current.symlink_to(old)
+            self.assertEqual(slurm_server.resolve_venv("model"), str(current))
+            current.unlink()
+            current.mkdir()
+            with self.assertRaisesRegex(ValueError, "Conflicting"):
+                slurm_server.resolve_venv("model")
+            self.assertIn("Conflicting", slurm_server.discover_venvs()["invalid"][0]["reasons"][0])
+            self.assertEqual(slurm_server.resolve_venv(str(old)), str(old))
+
+    def test_filters_incomplete_environments_without_running_or_requiring_pip(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ("valid", "missing-activate", "broken-python", "nonexecutable"):
+                directory = root / name / "bin"
+                directory.mkdir(parents=True)
+                (directory / "activate").write_text("return 0\n")
+                for executable in ("python", "python3"):
+                    path = directory / executable
+                    path.write_text(f"#!/bin/sh\ntouch {root / 'EXECUTED'}\n")
+                    path.chmod(0o755)
+            (root / "missing-activate/bin/activate").unlink()
+            (root / "broken-python/bin/python").unlink()
+            (root / "broken-python/bin/python").symlink_to(root / "absent")
+            (root / "nonexecutable/bin/python3").chmod(0o644)
+            (root / "_interpreters").mkdir()
+            (root / "_internal").symlink_to(root / "valid", target_is_directory=True)
+            with patch.object(slurm_server, "VENVS_BASE", root):
+                response = TestClient(slurm_server.create_http_app()).get("/venvs")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual([entry["name"] for entry in response.json()["venvs"]], ["valid"])
+            self.assertCountEqual(
+                [entry["name"] for entry in response.json()["invalid"]],
+                ["missing-activate", "broken-python", "nonexecutable"],
+            )
+            self.assertFalse((root / "EXECUTED").exists())
+            self.assertFalse((root / "valid/bin/pip").exists())
+            self.assertTrue((root / "missing-activate").is_dir())
+
+    def test_missing_root_is_explicit_and_io_failure_is_not_an_empty_success(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            with patch.object(slurm_server, "VENVS_BASE", Path(temporary) / "missing"):
+                response = TestClient(slurm_server.create_http_app()).get("/venvs")
+                self.assertIn("does not exist", response.json()["warning"])
+            with patch.object(Path, "iterdir", side_effect=PermissionError("fixture denied")):
+                response = TestClient(slurm_server.create_http_app()).get("/venvs")
+                self.assertEqual(response.status_code, 503)
+                self.assertIn("fixture denied", response.json()["detail"])

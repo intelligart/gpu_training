@@ -1,0 +1,23 @@
+[Unit]
+Description=Publish registered Slurm artifacts for trusted-team group reading
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=hank
+Group=hank
+SupplementaryGroups=slurm-users
+WorkingDirectory=/opt/gpu-platform/releases/1.0.3
+Environment=PYTHONUNBUFFERED=1
+Environment=GPU_PLATFORM_ARTIFACT_ACCESS_ENABLED=0
+EnvironmentFile=-/etc/gpu-platform/artifact-access.env
+ExecStart=/usr/bin/env /opt/gpu-platform/venvs/1.0.0/bin/python /opt/gpu-platform/releases/1.0.3/artifact_access.py reconcile --apply
+TimeoutStartSec=10min
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/storage/Internal_NAS/logs /storage/Internal_NAS/experiments
+# Add only provisioned users' logs and experiments through site drop-ins.

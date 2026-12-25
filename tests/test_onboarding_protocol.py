@@ -37,6 +37,7 @@ async def walkthrough():
                     assert not guide_tool.input_schema.get("required")
                     submission = next(tool for tool in tools.tools if tool.name == "submit_job")
                     assert set(submission.input_schema["required"]) == {"command", "username", "venv"}
+                    assert submission.input_schema["properties"]["output_dir"]["default"] == ""
                     tool_result = await client.call_tool("get_onboarding_guide", {})
                     assert not tool_result.is_error
                     assert tool_result.content[0].text == get_guide()
@@ -54,7 +55,7 @@ async def walkthrough():
                 tasks.cancel_scope.cancel()
 
 anyio.run(walkthrough)
-print("BACKEND_CALLS=0; SUBMISSION_SCHEMA=UNCHANGED")
+print("BACKEND_CALLS=0; SUBMISSION_SCHEMA=BACKWARD_COMPATIBLE; OUTPUT_DIR=OPTIONAL")
 '''
 
 

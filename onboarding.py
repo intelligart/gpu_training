@@ -1,12 +1,14 @@
 """Static, side-effect-free onboarding content shared by all MCP surfaces."""
 
-GUIDE_VERSION = "1.0.0"
+GUIDE_VERSION = "1.2.0"
 GUIDE_URI = "slurm://guides/onboarding"
 PROMPT_NAME = "slurm_onboarding"
 
 ONBOARDING_GUIDE = """# Slurm MCP 自助 onboarding
-Guide version: 1.0.0
+Guide version: 1.2.0
 此版本是指南內容版本，獨立於平台 artifact 版本；入口新增於 platform 1.0.1。
+Optional artifact registration requires candidate platform 1.0.3 and Operator enablement;
+source documentation does not prove that the running service has been upgraded.
 
 ## 1. 連線與第一次使用
 使用者設定 MCP client 連線，不需要安裝 MCP server 或 Slurm。
@@ -23,9 +25,17 @@ Guide version: 1.0.0
 - venv：核准共享環境的名稱或路徑，可用 list_venvs 查詢；不要在共享環境原地 pip install。
 - resources：gpu、mem、job_name；nodelist 只有 Operator 核准時指定。
 - output：明確指定每個 job 的 output/checkpoint/cache 路徑，避免共用檔名。
-資料放 /storage/Internal_NAS/，共享 venv 放 /storage/Internal_NAS/venvs/。
+Workspace: /storage/Internal_NAS/slurm_workspace/. Use users/<username>/datasets/
+or shared/datasets/ for data and shared/venvs/ for new published environments.
+Existing venv names and absolute paths remain supported.
 缺資料先問清楚，不自行猜 username、venv、程式或 dataset。
-dataset/output 目前仍由 command 指定，不是 submit_job 的獨立欄位。
+Dataset remains part of command/config. Optional output_dir registers a fresh, dedicated
+/storage/Internal_NAS/slurm_workspace/users/<username>/experiments/<project>/<run-id> before submission.
+Legacy output_dir values under /storage/Internal_NAS/experiments/ are rejected for new jobs.
+Update both output_dir and the training command/config. Historical outputs stay in place.
+The command/config must write the same path; the platform never rewrites it or guesses outputs.
+Registration is disabled by default; an explicit output_dir fails while disabled.
+Without output_dir, existing requests remain supported with output_registered=false and a warning.
 
 ## 3. 先 discovery，再確認提交
 先呼叫 cluster_info、list_venvs；需要 GPU telemetry 時呼叫 gpu_status。
@@ -53,13 +63,21 @@ username=<username>，venv=<venv>，repo_url=<repo-url>，branch=<full-commit-sh
 dataset=<NAS-version-path>，gpu=2，mem=<memory>，job_name=<username>-train。
 command=torchrun --standalone --nproc_per_node=2 <entrypoint> <dataset/output-args>。
 先確認程式支援 distributed training；gpu=2 不會自動把單 GPU 程式變成 distributed。
-output 建議以 $SLURM_JOB_ID 分目錄；未核准不要指定 nodelist。
+For registered output, choose a new run-id before submission, pass output_dir, and use that
+same literal path in the command. Do not pre-create it or reuse another job's directory.
+There is no automatic job-ID output allocation. 未核准不要指定 nodelist。
 先整理摘要，取得我的明確確認後才提交；不要自動跨 node 分配。
 
 ## 7. 追蹤與兩步取消
 範本：請用 list_jobs、job_history 查 job <job-id>，再以 get_logs 讀 exact log。
 不要用 wildcard 猜 log。Queue 不見或 history status 不足以證明 terminal state；
 目前沒有獨立 job_status tool，需要時請 Operator 向 Slurm 核對。
+Submit/history expose output_registered and artifact_access.state:
+pending / published / error / stale / disabled. Timestamps are UTC Unix seconds.
+Published means the last permission scan only, not completed training or immutable content.
+The controller rechecks after each pass plus 15 seconds; a healthy fixture of at most
+100 regular files is expected to become readable within 60 seconds after writes stop.
+Older checks become stale; new private files may wait for the next pass.
 取消第一步：查 job <job-id> 的 job name/status，先回報，不要取消。
 取消第二步：我確認取消 job <job-id>，只呼叫 cancel_job 並回報結果。
 
@@ -69,6 +87,12 @@ MCP 無法連線、submission 失敗或回應缺必要 ID 時停止並回報，�
 實際 jobs 都以 shared-hank 身份執行；username 僅為 audit label。
 本版尚未啟用 sandbox，沒有強制 dataset/venv 唯讀或跨使用者權限隔離。
 Script/log/source paths 有 submission 隔離；training 的 output/cache 隔離仍是使用規範。
+When enabled and successfully published, ordinary slurm-users members can read registered
+logs/output, including files originally created as 0600, but cannot write them.
+Group members can read each other's artifacts. This is not per-user isolation:
+jobs still run as shared-hank and can write owner-owned files.
+Only registered artifacts and necessary parents are published, not source/datasets/venvs.
+Symlinks, hardlinks, special files, unexpected owners/filesystems and ACL hazards fail explicitly.
 不要修改共享 dataset、base checkpoint、venv；host 上其他同權限程序仍可能修改它們。
 後續才評估 Bubblewrap、結構化提交及 submission 專屬 output/cache/tmp 強制保護。
 本指南不是安全保證，只適合受信任 VPN 團隊。

@@ -1,14 +1,15 @@
 {
   "schema_version": 1,
-  "artifact_version": "1.0.1",
+  "artifact_version": "1.0.3",
   "python_version": "3.10.12",
-  "release_root": "/opt/gpu-platform/releases/1.0.1",
+  "release_root": "/opt/gpu-platform/releases/1.0.3",
   "venv_root": "/opt/gpu-platform/venvs/1.0.0",
   "requirements_lock": "deploy/platform-v1/requirements-service.lock",
   "source_files": [
     "mcp_server.py",
     "slurm_server.py",
-    "onboarding.py"
+    "onboarding.py",
+    "artifact_access.py"
   ],
   "services": {
     "slurm-api": {
@@ -19,6 +20,15 @@
       "unit": "deploy/platform-v1/systemd/slurm-mcp.service",
       "bind": "192.168.51.48:8766"
     }
+  },
+  "artifact_access": {
+    "enabled_by_default": false,
+    "api_drop_in": "deploy/platform-v1/systemd/slurm-api-artifact-access.conf",
+    "service_unit": "deploy/platform-v1/systemd/slurm-artifact-publisher.service",
+    "timer_unit": "deploy/platform-v1/systemd/slurm-artifact-publisher.timer",
+    "environment_file": "/etc/gpu-platform/artifact-access.env",
+    "interval_seconds": 15,
+    "stale_seconds": 60
   },
   "profiles": {
     "trusted_vpn": {
@@ -37,8 +47,11 @@
   "state_paths": [
     "/storage/SSD2/hank/gpu_training/slurm_history.db",
     "/storage/Internal_NAS/logs",
-    "/storage/Internal_NAS/slurm-recovery",
-    "/storage/Internal_NAS/slurm-runs",
-    "/storage/Internal_NAS/slurm-source-cache"
+    "/storage/Internal_NAS/slurm_workspace/_system/recovery",
+    "/storage/Internal_NAS/slurm_workspace/_system/source-cache",
+    "/storage/Internal_NAS/slurm_workspace/users",
+    "/storage/Internal_NAS/slurm_workspace/shared/venvs",
+    "/storage/Internal_NAS/venvs",
+    "/storage/Internal_NAS/experiments"
   ]
 }

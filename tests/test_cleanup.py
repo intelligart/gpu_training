@@ -14,25 +14,23 @@ class CleanupTests(unittest.TestCase):
         self.root = Path(self.temp_dir.name)
         self.db_path = self.root / "history.db"
         self.db_patch = patch.object(slurm_server, "DB_PATH", self.db_path)
-        self.runs_patch = patch.object(slurm_server, "RUNS_BASE", self.root / "runs")
+        self.runs_patch = patch("artifact_access.WORKSPACE", self.root)
         self.scripts_patch = patch.object(
             slurm_server, "GENERATED_SCRIPTS_DIR", self.root / "scripts"
         )
-        self.logs_patch = patch.object(slurm_server, "NAS_LOGS_DIR", self.root / "logs")
         for patcher in (
             self.db_patch,
             self.runs_patch,
             self.scripts_patch,
-            self.logs_patch,
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
         slurm_server.init_db()
 
     def _record_old_submission(self, submission_id, job_id):
-        run_path = slurm_server.RUNS_BASE / "alice" / submission_id
+        run_path = self.root / "users/alice/runs" / submission_id
         script_path = slurm_server.GENERATED_SCRIPTS_DIR / submission_id / "job.sh"
-        log_path = slurm_server.NAS_LOGS_DIR / "alice" / submission_id / f"slurm_{job_id}.out"
+        log_path = self.root / "users/alice/logs" / submission_id / f"slurm_{job_id}.out"
         run_path.mkdir(parents=True)
         script_path.parent.mkdir(parents=True)
         log_path.parent.mkdir(parents=True)
@@ -84,6 +82,20 @@ class CleanupTests(unittest.TestCase):
         self.assertTrue(all(path.exists() for path in active_paths))
         self.assertTrue(all(not path.exists() for path in inactive_paths))
         self.assertEqual(active_mock.call_count, 2)
+
+    @patch("slurm_server.get_active_job_ids", return_value=set())
+    def test_preserve_legacy_registered_and_redirected_rows(self, _):
+        legacy = self._record_old_submission("legacy", "301")
+        registered = self._record_old_submission("registered", "302")
+        redirected = self._record_old_submission("redirected", "303")
+        with sqlite3.connect(self.db_path) as db:
+            db.execute("UPDATE jobs SET run_path='/old/runs' WHERE job_id='301'")
+            db.execute("UPDATE jobs SET artifact_manifest_path='/registered' WHERE job_id='302'")
+        redirected[2].unlink()
+        redirected[2].symlink_to(legacy[2])
+        result = slurm_server.cleanup_old_jobs(dry_run=False)
+        self.assertEqual(len(result["preserved"]), 3)
+        self.assertTrue(all(p.exists() for p in legacy + registered + redirected))
 
     @patch("slurm_server.run_cmd", return_value=("", "controller unavailable", 1))
     def test_cleanup_fails_closed_when_slurm_status_is_unavailable(self, run_mock):

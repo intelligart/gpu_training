@@ -13,6 +13,9 @@ required_files=(
 	deploy/platform-v1/systemd/slurm-api-vpn-bind.conf
 	deploy/platform-v1/systemd/slurm-mcp.service
 	deploy/platform-v1/systemd/slurm-mcp-vpn-backend.conf
+	deploy/platform-v1/systemd/slurm-api-artifact-access.conf
+	deploy/platform-v1/systemd/slurm-artifact-publisher.service
+	deploy/platform-v1/systemd/slurm-artifact-publisher.timer
 	deploy/platform-v1/nginx/gpu-platform.conf
 	deploy/platform-v1/smoke-mcp.sh
 	scripts/build-platform-v1-artifact.sh
@@ -30,11 +33,11 @@ if (!/^\d+\.\d+\.\d+$/.test(manifest.artifact_version)) throw new Error('invalid
 if (manifest.release_root !== `/opt/gpu-platform/releases/${manifest.artifact_version}`) {
 	throw new Error('release root and version disagree');
 }
-for (const file of ['mcp_server.py', 'slurm_server.py', 'onboarding.py']) {
+for (const file of ['mcp_server.py', 'slurm_server.py', 'onboarding.py', 'artifact_access.py']) {
 	if (!manifest.source_files.includes(file) || !fs.existsSync(file)) throw new Error(`Missing source: ${file}`);
 }
 for (const unit of [manifest.services['slurm-api'].unit, manifest.services['slurm-mcp'].unit,
-	manifest.profiles.trusted_vpn.api_drop_in]) {
+	manifest.profiles.trusted_vpn.api_drop_in, manifest.artifact_access.service_unit]) {
 	if (!fs.readFileSync(unit, 'utf8').includes(`${manifest.release_root}/`)) {
 		throw new Error(`Unit does not use candidate release: ${unit}`);
 	}
@@ -61,6 +64,42 @@ if (vpnProfile?.api_drop_in !== 'deploy/platform-v1/systemd/slurm-api-vpn-bind.c
 }
 if (!manifest.gateway.bind.startsWith('127.0.0.1:')) {
 	throw new Error(`non-loopback gateway example: ${manifest.gateway.bind}`);
+}
+const access = manifest.artifact_access;
+if (access.enabled_by_default !== false || access.interval_seconds !== 15 || access.stale_seconds !== 60) {
+	throw new Error('Artifact access defaults disagree with its policy');
+}
+const publisher = fs.readFileSync(access.service_unit, 'utf8');
+const timer = fs.readFileSync(access.timer_unit, 'utf8');
+const apiAccess = fs.readFileSync(access.api_drop_in, 'utf8');
+const api = fs.readFileSync(manifest.services['slurm-api'].unit, 'utf8');
+for (const text of [publisher, apiAccess]) {
+	if (!text.includes('SupplementaryGroups=slurm-users')) throw new Error('Missing artifact group');
+}
+for (const text of [publisher, api]) {
+	if (!text.includes('User=hank\n') || !text.includes('Group=hank\n') ||
+		!text.includes('NoNewPrivileges=true') || !text.includes('ProtectSystem=strict') ||
+		!text.includes('Environment=GPU_PLATFORM_ARTIFACT_ACCESS_ENABLED=0') ||
+		!text.includes(`EnvironmentFile=-${access.environment_file}`)) {
+		throw new Error('Artifact service hardening/default gate mismatch');
+	}
+}
+if (!api.includes('/slurm_workspace/_system/recovery /storage/Internal_NAS/slurm_workspace/_system/source-cache') ||
+	!publisher.includes('ReadWritePaths=/storage/Internal_NAS/logs /storage/Internal_NAS/experiments\n') ||
+	!publisher.includes('/artifact_access.py reconcile --apply') ||
+	!timer.includes('OnUnitInactiveSec=15s') || !timer.includes('AccuracySec=1s')) {
+	throw new Error('Artifact scope, command or timer mismatch');
+}
+for (const text of [api, apiAccess, publisher]) {
+	for (const [,paths] of text.matchAll(/^ReadWritePaths=(.*)$/gm)) {
+		for (const path of paths.trim().split(/\s+/)) {
+			const allowed = text === publisher ? ['logs', 'experiments'] :
+				['slurm_workspace/_system/recovery', 'slurm_workspace/_system/source-cache'];
+			if (path.includes('/storage/Internal_NAS') && !allowed.some(s => path === `/storage/Internal_NAS/${s}`)) {
+				throw new Error(`Unexpected NAS write scope: ${path}`);
+			}
+		}
+	}
 }
 NODE
 
@@ -94,7 +133,7 @@ fi
 
 bash -n deploy/platform-v1/smoke-mcp.sh
 
-systemd-analyze verify deploy/platform-v1/systemd/slurm-api.service deploy/platform-v1/systemd/slurm-mcp.service >/dev/null
+systemd-analyze verify deploy/platform-v1/systemd/slurm-api.service deploy/platform-v1/systemd/slurm-mcp.service deploy/platform-v1/systemd/slurm-artifact-publisher.service deploy/platform-v1/systemd/slurm-artifact-publisher.timer >/dev/null
 
 artifact_output="$(mktemp -d)"
 trap 'rm -rf "$artifact_output"' EXIT
@@ -102,6 +141,8 @@ ARTIFACT_OUTPUT_DIR="$artifact_output" bash scripts/build-platform-v1-artifact.s
 artifact="$(find "$artifact_output" -maxdepth 1 -type f -name 'gpu-platform-v*.tar.gz' -print -quit)"
 [[ -n "$artifact" ]]
 sha256sum --check "$artifact.sha256" >/dev/null
-tar -tzf "$artifact" | /usr/bin/grep -q '/onboarding.py$'
+tar -tzf "$artifact" > "$artifact_output/members"
+/usr/bin/grep -q '/onboarding.py$' "$artifact_output/members"
+/usr/bin/grep -q '/artifact_access.py$' "$artifact_output/members"
 
 printf 'Deployment configuration is valid.\n'

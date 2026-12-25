@@ -25,7 +25,7 @@ class SourcePreparationTests(unittest.TestCase):
         self.cache_patch = patch.object(
             slurm_server, "SOURCE_CACHE_BASE", self.root / "cache"
         )
-        self.runs_patch = patch.object(slurm_server, "RUNS_BASE", self.root / "runs")
+        self.runs_patch = patch("artifact_access.WORKSPACE", self.root)
         self.cache_patch.start()
         self.runs_patch.start()
         self.addCleanup(self.cache_patch.stop)
@@ -61,6 +61,7 @@ class SourcePreparationTests(unittest.TestCase):
 
     def test_branch_update_does_not_change_existing_run(self):
         first = self._prepare("submission-1")
+        self.assertEqual(Path(first["run_path"]), self.root / "users/alice/runs/submission-1")
         self._write_and_push("v2")
 
         second = self._prepare("submission-2")

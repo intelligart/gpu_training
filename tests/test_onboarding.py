@@ -50,8 +50,19 @@ class OnboardingTests(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertIn(expected, guide)
 
-    def test_existing_submission_signature_is_unchanged(self):
+    def test_submission_preserves_existing_parameters_and_adds_optional_output(self):
         self.assertEqual(
             tuple(inspect.signature(mcp_server.submit_job).parameters),
-            ("command", "username", "venv", "gpu", "job_name", "nodelist", "repo_url", "branch", "mem"),
+            ("command", "username", "venv", "gpu", "job_name", "nodelist", "repo_url", "branch", "mem", "output_dir"),
         )
+        self.assertEqual(inspect.signature(mcp_server.submit_job).parameters["output_dir"].default, "")
+
+    def test_explicit_output_contract_and_readonly_group_limits(self):
+        guide = get_guide()
+        for expected in ("slurm_workspace/users/<username>/experiments/<project>/<run-id>",
+                         "Legacy output_dir", "rejected for new jobs",
+                         "output_dir", "output_registered=false", "same path", "disabled",
+                         "slurm-users", "0600", "cannot write", "each other's", "stale",
+                         "not completed training", "60 seconds", "never rewrites"):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, guide)

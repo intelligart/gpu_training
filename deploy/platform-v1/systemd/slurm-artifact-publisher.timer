@@ -1,0 +1,11 @@
+[Unit]
+Description=Recheck registered Slurm artifact permissions
+
+[Timer]
+OnBootSec=15s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+Unit=slurm-artifact-publisher.service
+
+[Install]
+WantedBy=timers.target

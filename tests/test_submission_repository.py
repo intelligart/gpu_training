@@ -8,6 +8,19 @@ import slurm_server
 
 
 class SubmissionRepositoryTests(unittest.TestCase):
+    def test_recovery_does_not_replace_prior_records_or_follow_a_redirect(self):
+        root = Path(self.temp_dir.name)
+        with patch.object(slurm_server, "RECOVERY_DIR", root / "recovery"):
+            record = {"submission_id": "submission-1", "job_id": "123"}
+            saved = Path(slurm_server.write_recovery_record(record))
+            with self.assertRaises(FileExistsError):
+                slurm_server.write_recovery_record({**record, "job_id": "456"})
+            self.assertIn("123", saved.read_text())
+        (root / "redirect").symlink_to(saved.parent)
+        with patch.object(slurm_server, "RECOVERY_DIR", root / "redirect"):
+            with self.assertRaisesRegex(ValueError, "symlinks"):
+                slurm_server.write_recovery_record({"submission_id": "other"})
+
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
@@ -61,6 +74,8 @@ class SubmissionRepositoryTests(unittest.TestCase):
         self.assertEqual(row["username"], "legacy-user")
         self.assertIsNone(row["submission_id"])
         self.assertEqual(row["status"], "legacy")
+        self.assertEqual(row["output_dir"], "")
+        self.assertEqual(row["artifact_manifest_path"], "")
         self.assertTrue(set(slurm_server.SUBMISSION_COLUMNS).issubset(columns))
 
     def test_submission_metadata_round_trips_and_id_is_unique(self):
@@ -77,6 +92,8 @@ class SubmissionRepositoryTests(unittest.TestCase):
             "run_path": "/runs/submission-1",
             "script_path": "/scripts/submission-1/job.sh",
             "log_path": "/logs/submission-1/123.out",
+            "output_dir": "/experiments/alice/run",
+            "artifact_manifest_path": "/logs/submission-1/.artifact-access.json",
             "request_payload": '{"gpu": 1}',
             "status": "submitted",
             "submission_source": "mcp",
@@ -88,6 +105,8 @@ class SubmissionRepositoryTests(unittest.TestCase):
         self.assertEqual(row["job_id"], "123")
         self.assertEqual(row["source_commit"], "abc123")
         self.assertEqual(row["log_path"], "/logs/submission-1/123.out")
+        self.assertEqual(row["output_dir"], values["output_dir"])
+        self.assertEqual(row["artifact_manifest_path"], values["artifact_manifest_path"])
         with self.assertRaises(sqlite3.IntegrityError):
             slurm_server.record_submission(**values)
 

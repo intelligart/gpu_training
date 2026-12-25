@@ -25,9 +25,14 @@ import uuid
 import fcntl
 import hashlib
 import shutil
+import stat
 from pathlib import Path
 from typing import Optional
 from datetime import datetime
+from artifact_access import (
+    ArtifactAccess, ArtifactAccessError, WORKSPACE, user_workspace,
+    store_for_manifest, enabled as artifact_access_enabled,
+)
 
 SLURM_CONF = "/etc/slurm/slurm.conf"
 SBATCH = "/usr/bin/sbatch"
@@ -36,16 +41,15 @@ SCANCEL = "/usr/bin/scancel"
 SINFO = "/usr/bin/sinfo"
 JOBS_DIR = Path("/home/hank/Code/slurm-jobs")
 GENERATED_SCRIPTS_DIR = Path("/tmp/slurm-generated")
-NAS_LOGS_DIR = Path("/storage/Internal_NAS/logs")
-SOURCE_CACHE_BASE = Path("/storage/Internal_NAS/slurm-source-cache")
-RUNS_BASE = Path("/storage/Internal_NAS/slurm-runs")
-RECOVERY_DIR = Path("/storage/Internal_NAS/slurm-recovery")
+SOURCE_CACHE_BASE = WORKSPACE / "_system" / "source-cache"
+RECOVERY_DIR = WORKSPACE / "_system" / "recovery"
 
 ENV = {**os.environ, "SLURM_CONF": SLURM_CONF}
 SERVICE_VERSION = os.environ.get("GPU_PLATFORM_VERSION", "development")
 
 # Shared venvs on NAS — 放在這個目錄下的子目錄會自動被偵測為可用 venv
-VENVS_BASE = Path("/storage/Internal_NAS/venvs")
+VENVS_BASE = WORKSPACE / "shared" / "venvs"
+LEGACY_VENVS_BASE = Path("/storage/Internal_NAS/venvs")
 
 # Restore historical manual-HTTP defaults, not an MCP identity/auth mechanism.
 # Operators may replace the complete mapping using a JSON environment variable.
@@ -101,15 +105,63 @@ fi
 printf 'Job environment: node=%s venv=%s python=%s\\n' "${{SLURMD_NODENAME:-unknown}}" "$JOB_VENV" "$JOB_VENV/bin/python"
 '''
 
+def get_venv_problems(directory: Path) -> list[str]:
+    problems = []
+    for name, access in (("activate", os.R_OK), ("python", os.X_OK), ("python3", os.X_OK)):
+        path = directory / "bin" / name
+        try:
+            mode = path.stat().st_mode
+        except FileNotFoundError:
+            problems.append(f"bin/{name} is missing or has a broken symlink")
+            continue
+        if not stat.S_ISREG(mode) or not os.access(path, access):
+            problems.append(f"bin/{name} is not a {'readable' if access == os.R_OK else 'executable'} file")
+    return problems
+
+
+def _venv_path(name: str) -> Path:
+    if name in {".", ".."} or "/" in name:
+        raise ValueError("Use a venv name or an absolute path")
+    current, legacy = VENVS_BASE / name, LEGACY_VENVS_BASE / name
+    if legacy.is_symlink() or legacy.exists():
+        if not (current.is_symlink() or current.exists()):
+            return legacy
+        if current.resolve() != legacy.resolve():
+            raise ValueError(f"Conflicting shared venv name: {name}")
+    return current
+
+
+def discover_venvs() -> dict:
+    names = set()
+    missing = []
+    for base in (VENVS_BASE, LEGACY_VENVS_BASE):
+        try:
+            entries = list(base.iterdir())
+        except FileNotFoundError:
+            missing.append(str(base))
+            continue
+        names.update(entry.name for entry in entries if not entry.name.startswith("_") and entry.is_dir())
+    available, invalid = [], []
+    for name in sorted(names):
+        try:
+            directory = _venv_path(name)
+        except ValueError as exc:
+            invalid.append({"name": name, "reasons": [str(exc)]})
+            continue
+        problems = get_venv_problems(directory)
+        entry = {"name": directory.name, "path": str(directory)}
+        if problems:
+            invalid.append({**entry, "reasons": problems})
+        else:
+            available.append({**entry, "exists": True})
+    result = {"venvs": available, "invalid": invalid}
+    if missing:
+        result["warning"] = f"Venv root is not configured or does not exist: {', '.join(missing)}"
+    return result
+
+
 def get_available_venvs() -> list[dict]:
-    """掃描 VENVS_BASE 下的目錄，自動偵測可用 venvs"""
-    venvs = []
-    if VENVS_BASE.exists():
-        for d in sorted(VENVS_BASE.iterdir()):
-            if d.is_dir():
-                activate = d / "bin" / "activate"
-                venvs.append({"name": d.name, "path": str(d), "exists": activate.exists()})
-    return venvs
+    return discover_venvs()["venvs"]
 
 def resolve_venv(venv: str) -> str:
     """解析 venv 名稱或路徑，回傳完整路徑"""
@@ -118,8 +170,7 @@ def resolve_venv(venv: str) -> str:
     # 如果已經是絕對路徑，直接回傳
     if venv.startswith("/"):
         return venv
-    # 當作 VENVS_BASE 下的名稱，組成完整路徑
-    return str(VENVS_BASE / venv)
+    return str(_venv_path(venv))
 
 DEFAULT_REPO_DIR = "/storage/SSD2/hank/gpu_training"
 SLURMJOB_BASE = Path("/storage/SSD2/slurmjob")
@@ -132,6 +183,8 @@ SUBMISSION_COLUMNS = {
   "run_path": "TEXT DEFAULT ''",
   "script_path": "TEXT DEFAULT ''",
   "log_path": "TEXT DEFAULT ''",
+  "output_dir": "TEXT DEFAULT ''",
+  "artifact_manifest_path": "TEXT DEFAULT ''",
   "request_payload": "TEXT DEFAULT ''",
   "status": "TEXT DEFAULT 'legacy'",
   "submission_source": "TEXT DEFAULT 'legacy'",
@@ -167,6 +220,8 @@ def init_db():
                     run_path TEXT DEFAULT '',
                     script_path TEXT DEFAULT '',
                     log_path TEXT DEFAULT '',
+                    output_dir TEXT DEFAULT '',
+                    artifact_manifest_path TEXT DEFAULT '',
                     request_payload TEXT DEFAULT '',
                     status TEXT DEFAULT 'legacy',
                     submission_source TEXT DEFAULT 'legacy',
@@ -206,6 +261,8 @@ def record_submission(
   run_path: str = "",
   script_path: str = "",
   log_path: str = "",
+  output_dir: str = "",
+  artifact_manifest_path: str = "",
   request_payload: str = "",
   status: str = "submitted",
   submission_source: str = "legacy",
@@ -218,9 +275,9 @@ def record_submission(
         INSERT INTO jobs (
           submission_id, job_id, username, job_name, command, gpu,
           nodelist, repo_dir, repo_url, branch, source_identity,
-          source_commit, run_path, script_path, log_path,
+          source_commit, run_path, script_path, log_path, output_dir, artifact_manifest_path,
           request_payload, status, submission_source, submit_time
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
           submission_id or None,
@@ -238,6 +295,8 @@ def record_submission(
           run_path,
           script_path,
           log_path,
+          output_dir,
+          artifact_manifest_path,
           request_payload,
           status,
           submission_source,
@@ -292,6 +351,10 @@ def get_submission_by_job_id(job_id: str) -> Optional[dict]:
 
 
 def write_recovery_record(record: dict) -> str:
+  if not re.fullmatch(r"[A-Za-z0-9_-]+", record["submission_id"]):
+    raise ValueError("Invalid recovery submission ID")
+  if RECOVERY_DIR.resolve() != RECOVERY_DIR:
+    raise ValueError("Recovery directory cannot contain symlinks")
   RECOVERY_DIR.mkdir(parents=True, exist_ok=True)
   recovery_path = RECOVERY_DIR / f"{record['submission_id']}.json"
   file_descriptor, temporary_name = tempfile.mkstemp(
@@ -307,10 +370,32 @@ def write_recovery_record(record: dict) -> str:
       stream.write("\n")
       stream.flush()
       os.fsync(stream.fileno())
-    os.replace(temporary_path, recovery_path)
+    os.link(temporary_path, recovery_path)
   finally:
     temporary_path.unlink(missing_ok=True)
   return str(recovery_path)
+
+
+def artifact_fields(output_dir: str = "", manifest_path: str = "") -> dict:
+    try:
+        if not artifact_access_enabled():
+            state = {"state": "disabled", "last_checked_at": None, "last_success_at": None, "reason": "Artifact access is disabled"}
+        elif not manifest_path:
+            state = {"state": "disabled", "last_checked_at": None, "last_success_at": None, "reason": "Legacy submission has no artifact registration"}
+        else:
+            manifest = Path(manifest_path)
+            state = store_for_manifest(manifest).status(manifest)
+    except (OSError, ValueError) as exc:
+        state = {"state": "error", "last_checked_at": None, "last_success_at": None, "error": str(exc)}
+    fields = {
+        "output_dir": output_dir,
+        "artifact_manifest_path": manifest_path,
+        "output_registered": bool(output_dir and manifest_path),
+        "artifact_access": state,
+    }
+    if not output_dir or not manifest_path:
+        fields["warning"] = "Output is not registered; files written by the command outside registered roots have no artifact-access guarantee."
+    return fields
 
 
 def get_history(limit: int = 100) -> list[dict]:
@@ -320,7 +405,10 @@ def get_history(limit: int = 100) -> list[dict]:
         "SELECT * FROM jobs ORDER BY id DESC LIMIT ?", (limit,)
     ).fetchall()
     conn.close()
-    return [dict(r) for r in rows]
+    return [
+        {**dict(row), **artifact_fields(row["output_dir"] or "", row["artifact_manifest_path"] or "")}
+        for row in rows
+    ]
 
 
 class SlurmStatusError(RuntimeError):
@@ -354,44 +442,52 @@ def list_cleanup_candidates(days: int = 30) -> list[dict]:
     candidate["active"] = bool(
       candidate.get("job_id") and candidate["job_id"] in active_job_ids
     )
-    candidate["cleanup_eligible"] = not candidate["active"]
+    candidate["cleanup_eligible"] = not candidate["active"] and _managed_submission(candidate)
     candidates.append(candidate)
   return candidates
 
 
-def _remove_managed_artifact(path_value: str, allowed_root: Path) -> None:
-  if not path_value:
-    return
-  artifact_path = Path(path_value).resolve()
-  root_path = allowed_root.resolve()
+def _managed_submission(row: dict) -> bool:
+  sid, username = row["submission_id"], row["username"]
+  if (not sid or not re.fullmatch(r"[A-Za-z0-9_-]+", sid)
+      or not username or not row["job_id"] or not row["job_id"].isdigit()
+      or row.get("artifact_manifest_path") or row.get("output_dir")):
+    return False
   try:
-    artifact_path.relative_to(root_path)
-  except ValueError as exc:
-    raise ValueError(f"Refusing to remove unmanaged artifact: {artifact_path}") from exc
-
-  if artifact_path.is_dir():
-    shutil.rmtree(artifact_path)
-  else:
-    artifact_path.unlink(missing_ok=True)
+    home = user_workspace(username)
+  except ArtifactAccessError:
+    return False
+  expected = {
+    "run_path": home / "runs" / sid,
+    "log_path": home / "logs" / sid / f"slurm_{row['job_id']}.out",
+    "script_path": GENERATED_SCRIPTS_DIR / sid / "job.sh",
+  }
+  return all(row[key] == str(path) and path.resolve() == path for key, path in expected.items())
 
 
 def cleanup_old_jobs(days: int = 30, dry_run: bool = True) -> dict:
   candidates = list_cleanup_candidates(days)
   eligible = [candidate for candidate in candidates if candidate["cleanup_eligible"]]
   skipped_active = [candidate for candidate in candidates if candidate["active"]]
+  preserved = [item for item in candidates if not item["active"] and not item["cleanup_eligible"]]
   if dry_run:
     return {
       "dry_run": True,
       "eligible": eligible,
       "skipped_active": skipped_active,
+      "preserved": preserved,
       "deleted": [],
     }
 
   deleted = []
   for candidate in eligible:
-    _remove_managed_artifact(candidate.get("run_path", ""), RUNS_BASE)
-    _remove_managed_artifact(candidate.get("script_path", ""), GENERATED_SCRIPTS_DIR)
-    _remove_managed_artifact(candidate.get("log_path", ""), NAS_LOGS_DIR)
+    if not _managed_submission(candidate):
+      raise ValueError("Cleanup paths changed since inventory")
+    run = Path(candidate["run_path"])
+    if run.exists():
+      shutil.rmtree(run)
+    Path(candidate["script_path"]).unlink(missing_ok=True)
+    Path(candidate["log_path"]).unlink(missing_ok=True)
     conn = _connect_db()
     try:
       with conn:
@@ -404,6 +500,7 @@ def cleanup_old_jobs(days: int = 30, dry_run: bool = True) -> dict:
     "dry_run": False,
     "eligible": eligible,
     "skipped_active": skipped_active,
+    "preserved": preserved,
     "deleted": deleted,
   }
 
@@ -476,9 +573,13 @@ def prepare_submission_source(
 ) -> dict[str, str]:
   source_identity = repo_url or repo_dir or DEFAULT_REPO_DIR
   cache_key = hashlib.sha256(source_identity.encode("utf-8")).hexdigest()
+  home = user_workspace(username)
   cache_path = SOURCE_CACHE_BASE / username / f"{cache_key}.git"
   lock_path = SOURCE_CACHE_BASE / username / ".locks" / f"{cache_key}.lock"
-  run_path = RUNS_BASE / username / submission_id
+  run_path = home / "runs" / submission_id
+  for directory in (cache_path, lock_path, run_path.parent):
+    if directory.resolve() != directory:
+      raise SourcePreparationError(f"Redirected workspace path: {directory}")
   temporary_run_path = run_path.with_name(f".{submission_id}.{uuid.uuid4().hex}.tmp")
 
   lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -534,7 +635,7 @@ def prepare_submission_source(
 
 def get_submission_artifact_paths(submission_id: str, username: str) -> dict[str, Path]:
   script_path = GENERATED_SCRIPTS_DIR / submission_id / "job.sh"
-  log_root = NAS_LOGS_DIR / username if username else NAS_LOGS_DIR
+  log_root = user_workspace(username or LEGACY_DEFAULT_USERNAME) / "logs"
   log_path = log_root / submission_id / "slurm_%j.out"
   return {"script_path": script_path, "log_path": log_path}
 
@@ -572,13 +673,17 @@ def generate_script(
     username: str = "",
     submission_id: Optional[str] = None,
     run_dir: str = "",
+    log_dir_prepared: bool = False,
 ) -> Path:
     """動態產生 sbatch script，回傳路徑"""
     submission_id = submission_id or uuid.uuid4().hex
     artifact_paths = get_submission_artifact_paths(submission_id, username)
     script_path = artifact_paths["script_path"]
     log_path = artifact_paths["log_path"]
-    log_path.parent.mkdir(parents=True, exist_ok=False)
+    if not log_dir_prepared:
+        if log_path.parent.resolve() != log_path.parent:
+            raise ValueError("Redirected submission log directory")
+        log_path.parent.mkdir(parents=True, exist_ok=False)
 
     nodelist_line = f"#SBATCH --nodelist={nodelist}" if nodelist else ""
     mem_line = f"#SBATCH --mem={mem}" if mem else ""
@@ -647,13 +752,43 @@ def submit_job(
     mem: str = "",
     venv: str = "",
     username: str = "",
+    output_dir: str = "",
 ) -> dict:
     """提交 sbatch job。可指定現有 script_path 或直接給 command 動態產生"""
     submission_id = uuid.uuid4().hex
     source_metadata: dict[str, str] = {}
+    artifact_store = None
+    manifest_path = ""
+
+    def failure(error: str) -> dict:
+        if artifact_store is not None and manifest_path:
+            try:
+                artifact_store.mark_failed(
+                    Path(manifest_path),
+                    "Submission preparation or sbatch failed; inspect the submission response for details.",
+                )
+            except (OSError, ValueError) as exc:
+                error += f"; failed to persist preparation failure: {exc}"
+            error += f"; retained registration: {manifest_path}"
+        return {
+            "success": False, "submission_id": submission_id, "error": error,
+            **artifact_fields(output_dir, manifest_path),
+        }
+
+    try:
+        access_enabled = artifact_access_enabled()
+        if output_dir and not access_enabled:
+            return failure("Artifact access is disabled; output_dir registration is unavailable")
+        if output_dir and not command:
+            return failure("output_dir requires a platform-generated command job")
+    except ArtifactAccessError as exc:
+        return failure(str(exc))
     if command:
         name = job_name or "job"
         try:
+            if access_enabled:
+                artifact_store = ArtifactAccess(workspace_user=username)
+                manifest_path = str(artifact_store.register(submission_id, username, output_dir))
             source_metadata = prepare_submission_source(
                 submission_id=submission_id,
                 username=username,
@@ -674,13 +809,10 @@ def submit_job(
                 username=username,
                 submission_id=submission_id,
                 run_dir=source_metadata["run_path"],
+                log_dir_prepared=bool(manifest_path),
             )
         except (OSError, SourcePreparationError, ValueError) as exc:
-            return {
-                "success": False,
-                "submission_id": submission_id,
-                "error": f"Source preparation failed: {exc}",
-            }
+            return failure(f"Submission preparation failed: {exc}")
     elif script_path:
         if not Path(script_path).exists():
             return {
@@ -693,6 +825,8 @@ def submit_job(
         return {"success": False, "submission_id": submission_id, "error": "Must provide either command or script_path"}
 
     cmd = [SBATCH]
+    if command:
+        cmd.append(f"--chdir={source_metadata['run_path']}")
     if gpu and not command:  # command 模式已寫在 script 裡
         cmd += [f"--gres=gpu:{gpu}"]
     if job_name and not command:
@@ -701,7 +835,10 @@ def submit_job(
         cmd += [f"--nodelist={nodelist}"]
     cmd.append(str(path))
 
-    stdout, stderr, rc = run_cmd(cmd)
+    try:
+        stdout, stderr, rc = run_cmd(cmd)
+    except OSError as exc:
+        return failure(f"sbatch failed: {exc}")
     if rc == 0:
         job_id = stdout.split()[-1]
         log_path = get_submission_artifact_paths(submission_id, username)["log_path"]
@@ -714,8 +851,9 @@ def submit_job(
             "script_path": str(path),
             "log_path": str(log_path).replace("%j", job_id),
             **source_metadata,
+            **artifact_fields(output_dir, manifest_path),
         }
-    return {"success": False, "submission_id": submission_id, "error": stderr}
+    return failure(stderr)
 
 
 def parse_queue_output(stdout: str) -> list[dict]:
@@ -1553,6 +1691,7 @@ def create_http_app():
         repo_url: str = ""           # e.g. "git@github.com:org/repo.git"
         mem: str = ""                # e.g. "32G", "16G" (預設用 DefMemPerCPU)
         venv: str = ""               # e.g. "/storage/SSD2/alice/venv"
+        output_dir: str = ""
 
     @app.post("/submit")
     def submit(
@@ -1572,7 +1711,7 @@ def create_http_app():
         venv = req.venv.strip()
         if not username:
             raise HTTPException(status_code=400, detail="username is required")
-        if not re.fullmatch(r"[A-Za-z0-9_.-]+", username):
+        if username in {".", ".."} or not re.fullmatch(r"[A-Za-z0-9_.-]+", username):
             raise HTTPException(status_code=400, detail="username contains unsupported characters")
         if not command:
             raise HTTPException(status_code=400, detail="command is required")
@@ -1590,6 +1729,11 @@ def create_http_app():
             raise HTTPException(status_code=400, detail="gpu must be between 1 and 7")
         if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", req.job_name):
             raise HTTPException(status_code=400, detail="job_name contains unsupported characters")
+        try:
+            if req.output_dir and not artifact_access_enabled():
+                raise HTTPException(status_code=400, detail="Artifact access is disabled; output_dir registration is unavailable")
+        except ArtifactAccessError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
 
         user_base = SLURMJOB_BASE / username
 
@@ -1622,6 +1766,7 @@ def create_http_app():
             mem=req.mem,
             venv=venv,
             username=username,
+            output_dir=req.output_dir,
         )
         if not result["success"]:
             raise HTTPException(status_code=400, detail=result["error"])
@@ -1629,6 +1774,7 @@ def create_http_app():
         result["status"] = "submitted"
         result["venv_policy"] = "explicit" if venv else "node-default"
         result["requested_venv"] = venv
+        result.update(artifact_fields(result.get("output_dir", ""), result.get("artifact_manifest_path", "")))
         if node_defaults:
           result["node_default_venvs"] = node_defaults
         request_payload = json.dumps(
@@ -1643,6 +1789,7 @@ def create_http_app():
             "repo_url": req.repo_url,
             "mem": req.mem,
             "venv": venv,
+            "output_dir": req.output_dir,
             "venv_policy": result["venv_policy"],
             "node_default_venvs": node_defaults,
           },
@@ -1665,6 +1812,8 @@ def create_http_app():
             run_path=result.get("run_path", ""),
             script_path=result.get("script_path", result.get("script", "")),
             log_path=result.get("log_path", ""),
+            output_dir=result.get("output_dir", ""),
+            artifact_manifest_path=result.get("artifact_manifest_path", ""),
             request_payload=request_payload,
             status="submitted",
             submission_source=source,
@@ -1679,10 +1828,12 @@ def create_http_app():
             "script_path": result.get("script_path", result.get("script", "")),
             "log_path": result.get("log_path", ""),
             "run_path": result.get("run_path", ""),
+            "output_dir": result.get("output_dir", ""),
+            "artifact_manifest_path": result.get("artifact_manifest_path", ""),
           }
           try:
             recovery_path = write_recovery_record(recovery_record)
-          except OSError as recovery_exc:
+          except (OSError, ValueError) as recovery_exc:
             recovery_path = f"unavailable: {recovery_exc}"
           raise HTTPException(
             status_code=500,
@@ -1747,7 +1898,10 @@ def create_http_app():
 
     @app.get("/venvs")
     def venvs():
-        return {"venvs": get_available_venvs()}
+        try:
+            return discover_venvs()
+        except OSError as exc:
+            raise HTTPException(status_code=503, detail=f"Cannot inspect venv root {VENVS_BASE}: {exc}") from exc
 
     class CreateVenvRequest(BaseModel):
         name: str
@@ -1787,7 +1941,8 @@ def create_http_app():
                     "desc": "提交 job",
                     "body": {
                         "command": "要執行的指令 (必填), e.g. 'python3 -u train.py --lr 0.001'",
-                        "username": "使用者名稱 (必填), e.g. 'alice' → repo 放在 /storage/SSD2/slurmjob/alice/",
+                        "username": "Confirmed workspace label; runs start in slurm_workspace/users/<username>/runs/<submission_id>",
+                        "output_dir": "Optional new /storage/Internal_NAS/slurm_workspace/users/<username>/experiments/<project>/<run-id>; use the same path in command/config",
                         "venv": "共享虛擬環境名稱或核准路徑 (必填)",
                         "gpu": "GPU 數量 (預設 1)",
                         "job_name": "job 名稱 (預設 job)",

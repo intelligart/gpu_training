@@ -29,14 +29,14 @@ check job status and logs, and manage the cluster.
 首次使用先呼叫 get_onboarding_guide；也可讀取 slurm://guides/onboarding
 或取得 slurm_onboarding prompt。先做只讀 discovery，整理工作摘要並取得確認後才提交。
 Data must be on Internal NAS (/storage/Internal_NAS/).
-Venvs are shared at /storage/Internal_NAS/venvs/.
+Venvs are shared at /storage/Internal_NAS/slurm_workspace/shared/venvs/.
 
 ## 重要行為規則
 
 當使用者要求 training、跑模型、或執行任何 python script 時，一律使用 submit_job 透過 Slurm 送出，不要直接在本機執行。
 
 如果使用者沒有提供以下資訊，必須先問清楚再送：
-- username：使用者的名字（決定工作目錄 /storage/SSD2/slurmjob/<username>/）
+- username: confirmed audit label for the user's workspace.
 - venv：要用哪個虛擬環境（可用 list_venvs 列出選項）
 
 如果使用者之前已經說過 username 和 venv，記住並沿用，不用每次重複問。
@@ -44,8 +44,8 @@ Venvs are shared at /storage/Internal_NAS/venvs/.
 ## 叢集資訊
 - 使用 cluster_info/gpu_status 查即時狀態，不猜 GPU 型號或空閒資源。
 - 所有 jobs 目前以 hank 執行，username 只用於稽核；尚未有 sandbox/強制唯讀隔離。
-- 共享 venv 位置：/storage/Internal_NAS/venvs/
-- Job 工作目錄：/storage/SSD2/slurmjob/<username>/""",
+- 共享 venv 位置：/storage/Internal_NAS/slurm_workspace/shared/venvs/
+- Job directory: /storage/Internal_NAS/slurm_workspace/users/<username>/runs/<submission_id>/""",
 )
 
 
@@ -88,6 +88,7 @@ def _submit_job_request(
     repo_url: str = "",
     branch: str = "main",
     mem: str = "",
+    output_dir: str = "",
 ) -> str:
     username = username.strip()
     venv = venv.strip()
@@ -105,6 +106,8 @@ def _submit_job_request(
         "venv": venv,
         "mem": mem,
     }
+    if output_dir:
+        body["output_dir"] = output_dir
     try:
         result = _api(
             "POST",
@@ -135,12 +138,13 @@ def submit_job(
     repo_url: str = "",
     branch: str = "main",
     mem: str = "",
+    output_dir: str = "",
 ) -> str:
     """Submit a GPU training job to the Slurm cluster.
 
     Args:
         command: The training command, e.g. "python train.py --lr 1e-4"
-        username: Your name, determines working dir at /storage/SSD2/slurmjob/<username>/
+        username: Confirmed workspace label, not a Linux login.
         venv: Shared venv name (e.g. "ltx2") or full path
         gpu: Number of GPUs needed (default 1)
         job_name: A short name for the job
@@ -148,6 +152,8 @@ def submit_job(
         repo_url: GitHub repo to clone, e.g. "git@github.com:org/repo.git"
         branch: Git branch (default "main")
         mem: Memory limit (e.g. "32G"), leave empty for default
+        output_dir: Optional /storage/Internal_NAS/slurm_workspace/users/<username>/experiments/<project>/<run-id>;
+            command/config must write this same path. Requires Operator enablement.
     """
     return _submit_job_request(
         command=command,
@@ -159,6 +165,7 @@ def submit_job(
         branch=branch,
         venv=venv,
         mem=mem,
+        output_dir=output_dir,
     )
 
 
@@ -296,6 +303,17 @@ def job_history(limit: int = 20) -> str:
             f"{j.get('job_name',''):<20} {j.get('username',''):<10} "
             f"{j.get('status',''):<10} {j.get('nodelist',''):<15}"
         )
+        access = j.get("artifact_access", {})
+        lines.append(
+            f"  Output: {j.get('output_dir') or '(not registered)'}; "
+            f"registered={j.get('output_registered', False)}; "
+            f"artifact_access={access.get('state', 'disabled')}; "
+            f"last_checked_at={access.get('last_checked_at')}"
+        )
+        if access.get("error"):
+            lines.append(f"  Artifact error: {access['error']}")
+        if j.get("warning"):
+            lines.append(f"  Warning: {j['warning']}")
     return "\n".join(lines)
 
 
@@ -312,18 +330,36 @@ def cluster_info() -> str:
 
 @mcp.tool()
 def list_venvs() -> str:
-    """List available shared Python virtual environments on the NAS."""
-    data = _api("GET", "/venvs")
+    """List structurally valid shared venvs, not worker/CUDA compatibility."""
+    try:
+        data = _api("GET", "/venvs")
+    except httpx.HTTPError as exc:
+        return f"Error: Cannot list shared venvs: {exc}"
+    if data.get("error"):
+        return f"Error: {data['error']}"
     venvs = data.get("venvs", [])
-    if not venvs:
-        return "No venvs found."
+    invalid = list(data.get("invalid", []))
+    if not isinstance(venvs, list):
+        raise ValueError("Invalid venv list payload")
     lines = []
     for v in venvs:
         if isinstance(v, dict):
-            lines.append(f"  {v.get('name', '?')}: {v.get('path', '?')}")
-        else:
+            if v.get("exists") is False:
+                invalid.append({**v, "reasons": ["backend marked environment incomplete"]})
+            else:
+                lines.append(f"  {v.get('name', '?')}: {v.get('path', '?')}")
+        elif isinstance(v, str):
             lines.append(f"  {v}")
-    return "Available venvs:\n" + "\n".join(lines)
+        else:
+            raise ValueError("Invalid venv entry payload")
+    result = "Available venvs:\n" + "\n".join(lines) if lines else "No valid venvs found."
+    if invalid:
+        result += "\nExcluded incomplete venvs:\n" + "\n".join(
+            f"  {entry['name']}: {', '.join(entry['reasons'])}" for entry in invalid
+        )
+    if data.get("warning"):
+        result += f"\nWarning: {data['warning']}"
+    return result + "\nStatic structure only; worker Python/packages/CUDA still require validation."
 
 
 # ── Main ────────────────────────────────────────────────────

@@ -29,6 +29,8 @@ class SubmissionApiBoundaryTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["submission_source"], "manual-http")
         self.assertEqual(response.json()["venv_policy"], "explicit")
+        self.assertFalse(response.json()["output_registered"])
+        self.assertIn("not registered", response.json()["warning"])
         submit_mock.assert_called_once()
         self.assertEqual(record_mock.call_args.kwargs["submission_source"], "manual-http")
 
@@ -125,6 +127,8 @@ class SubmissionApiBoundaryTests(unittest.TestCase):
             "script_path": "/scripts/submission-1/job.sh",
             "log_path": "/logs/submission-1/slurm_123.out",
             "run_path": "/runs/submission-1",
+            "output_dir": "/experiments/alice/run",
+            "artifact_manifest_path": "/logs/submission-1/.artifact-access.json",
         }
 
         response = self.client.post(
@@ -138,6 +142,9 @@ class SubmissionApiBoundaryTests(unittest.TestCase):
         self.assertEqual(detail["status"], "metadata_finalize_failed")
         self.assertEqual(detail["job_id"], "123")
         self.assertEqual(detail["submission_id"], "submission-1")
+        self.assertEqual(detail["output_dir"], "/experiments/alice/run")
+        self.assertEqual(detail["artifact_manifest_path"], "/logs/submission-1/.artifact-access.json")
+        self.assertEqual(recovery_mock.call_args.args[0]["output_dir"], detail["output_dir"])
         record_mock.assert_called_once()
         recovery_mock.assert_called_once()
 

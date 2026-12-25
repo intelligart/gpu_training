@@ -15,11 +15,25 @@ class SubmissionArtifactTests(unittest.TestCase):
         self.scripts_patch = patch.object(
             slurm_server, "GENERATED_SCRIPTS_DIR", root / "scripts"
         )
-        self.logs_patch = patch.object(slurm_server, "NAS_LOGS_DIR", root / "logs")
+        self.logs_patch = patch("artifact_access.WORKSPACE", root)
         self.scripts_patch.start()
         self.logs_patch.start()
         self.addCleanup(self.scripts_patch.stop)
         self.addCleanup(self.logs_patch.stop)
+
+    @patch("slurm_server.run_cmd", return_value=("Submitted batch job 123", "", 0))
+    def test_only_generated_jobs_start_in_the_prepared_run_directory(self, run):
+        run_path = "/shared runs/alice/submission"
+        with patch("slurm_server.prepare_submission_source", return_value={"run_path": run_path}):
+            result = slurm_server.submit_job(command="pwd", username="alice")
+        run.assert_called_once_with(
+            [slurm_server.SBATCH, f"--chdir={run_path}", result["script_path"]]
+        )
+
+        script = Path(self.temp_dir.name) / "custom.sh"
+        script.write_text("#!/bin/bash\n#SBATCH --chdir=/custom\npwd\n")
+        slurm_server.submit_job(script_path=str(script), gpu=0)
+        run.assert_called_with([slurm_server.SBATCH, str(script)])
 
     @patch(
         "slurm_server.prepare_submission_source",
@@ -61,6 +75,7 @@ class SubmissionArtifactTests(unittest.TestCase):
             self.assertIn(f"python train.py --run {index}", content)
             self.assertIn(result["submission_id"], result["script_path"])
             self.assertIn(result["submission_id"], result["log_path"])
+            self.assertEqual(Path(result["log_path"]).parents[1], Path(self.temp_dir.name) / "users/alice/logs")
             self.assertFalse(any(script_path.parent.glob("*.tmp")))
 
 

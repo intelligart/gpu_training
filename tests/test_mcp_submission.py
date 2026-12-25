@@ -35,6 +35,28 @@ import mcp_server
 
 class SubmitJobContractTests(unittest.TestCase):
     @patch("mcp_server._api")
+    def test_venv_list_excludes_old_and_new_invalid_entries(self, api_mock):
+        api_mock.return_value = {
+            "venvs": [{"name": "valid", "path": "/venvs/valid"},
+                      {"name": "broken", "path": "/venvs/broken", "exists": False}],
+            "invalid": [{"name": "unfinished", "reasons": ["missing activate"]}],
+        }
+        result = mcp_server.list_venvs()
+        available, excluded = result.split("Excluded incomplete venvs:")
+        self.assertIn("valid: /venvs/valid", available)
+        self.assertNotIn("broken", available)
+        self.assertNotIn("unfinished", available)
+        self.assertIn("missing activate", excluded)
+        self.assertIn("worker", result)
+
+    @patch("mcp_server._api")
+    def test_venv_query_error_and_missing_root_are_explicit(self, api_mock):
+        api_mock.return_value = {"venvs": [], "warning": "root is missing"}
+        self.assertIn("Warning: root is missing", mcp_server.list_venvs())
+        api_mock.side_effect = httpx.ConnectError("fixture unavailable")
+        self.assertIn("Error:", mcp_server.list_venvs())
+
+    @patch("mcp_server._api")
     def test_gpu_status_handles_live_mb_metrics_and_process_text(self, api_mock):
         api_mock.return_value = {"node": {"state": "idle", "gpus": [
             {"index": 0, "name": "A6000", "mem_used_mb": 38511, "mem_total_mb": 49140,
@@ -142,6 +164,15 @@ class SubmitJobContractTests(unittest.TestCase):
         result = mcp_server._submit_job_request("python train.py", "alice", venv="ltx2")
 
         self.assertIn("incomplete success response", result)
+
+    @patch("mcp_server._api")
+    def test_explicit_output_is_forwarded_without_changing_command(self, api_mock):
+        api_mock.return_value = {"success": True, "submission_id": "submission-1", "job_id": "123", "status": "submitted"}
+        command = "python train.py --output /storage/Internal_NAS/slurm_workspace/users/alice/experiments/project/run"
+        output = "/storage/Internal_NAS/slurm_workspace/users/alice/experiments/project/run"
+        mcp_server._submit_job_request(command, "alice", "test", output_dir=output)
+        self.assertEqual(api_mock.call_args.kwargs["json"]["output_dir"], output)
+        self.assertEqual(api_mock.call_args.kwargs["json"]["command"], command)
 
     @patch("mcp_server._api")
     def test_backend_http_failure_is_reported_without_success(self, api_mock):

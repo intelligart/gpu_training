@@ -3,6 +3,7 @@
 set -euo pipefail
 
 endpoint="${MCP_ENDPOINT:-http://192.168.51.48:8766/mcp}"
+expected_guide_version="${EXPECTED_GUIDE_VERSION:-1.2.0}"
 headers_file="$(mktemp)"
 body_file="$(mktemp)"
 session_id=""
@@ -72,7 +73,7 @@ curl --fail --silent --show-error --max-time 15 \
 	--header "Mcp-Session-Id: $session_id" \
 	--data-binary '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_onboarding_guide","arguments":{}}}'
 /usr/bin/grep -q '"isError":false' "$body_file"
-/usr/bin/grep -q 'Guide version: 1.0.0' "$body_file"
+/usr/bin/grep -Fq "Guide version: $expected_guide_version" "$body_file"
 
 curl --fail --silent --show-error --max-time 15 \
 	--output "$body_file" --request POST "$endpoint" \
@@ -89,7 +90,7 @@ curl --fail --silent --show-error --max-time 15 \
 	--header "Mcp-Session-Id: $session_id" \
 	--data-binary '{"jsonrpc":"2.0","id":51,"method":"resources/read","params":{"uri":"slurm://guides/onboarding"}}'
 /usr/bin/grep -q '"contents":' "$body_file"
-/usr/bin/grep -q 'Guide version: 1.0.0' "$body_file"
+/usr/bin/grep -Fq "Guide version: $expected_guide_version" "$body_file"
 
 curl --fail --silent --show-error --max-time 15 \
 	--output "$body_file" --request POST "$endpoint" \
@@ -106,7 +107,7 @@ curl --fail --silent --show-error --max-time 15 \
 	--header "Mcp-Session-Id: $session_id" \
 	--data-binary '{"jsonrpc":"2.0","id":61,"method":"prompts/get","params":{"name":"slurm_onboarding"}}'
 /usr/bin/grep -q '"messages":' "$body_file"
-/usr/bin/grep -q 'Guide version: 1.0.0' "$body_file"
+/usr/bin/grep -Fq "Guide version: $expected_guide_version" "$body_file"
 
 curl --fail --silent --show-error --max-time 5 \
 	--output /dev/null \
