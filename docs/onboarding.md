@@ -78,6 +78,8 @@ Claude 也會讀到 server 內建的 `get_onboarding_guide`，其中有三處比
 
 - [ ] VPN／內網能連到 `http://192.168.51.48:8766/mcp`
 - [ ] 你的 **username**（之後每次送 job 都填這個，用來區分是誰送的）
+- [ ] 要直接讀 NAS 上的 log／output：你在 `ia-ai-server-5` 的 Linux 帳號已加入 `slurm-users` 群組
+      （用 `id` 確認；剛加入要重新登入）。沒有帳號也能送 job，log 改用 `get_logs` 讀
 - [ ] GitHub 帳號已加入 [intelligart](https://github.com/intelligart) 組織
 - [ ] 專案可用的 venv、可用節點與 GPU／記憶體上限
 
@@ -190,19 +192,19 @@ venv（裡面寫死了路徑，複製後會壞）。規則：用 `/usr/bin/pytho
 | `mem` | 主機記憶體，不是 GPU 記憶體；不能超過節點實體 RAM（`ia-ai-server-5` 約 123 GB） |
 
 **Output：** 一律放 `/storage/Internal_NAS/slurm_workspace/users/<username>/experiments/<project>/<run-id>/`，
-Use a fresh run ID. With `output_dir`, the platform creates the directory;
-do not reject its existence or create it again. See [migration](workspace-migration.md).
+每個 job 用新的 `<run-id>`。送出時把同一個路徑填進 `submit_job` 的 `output_dir`：平台會建立目錄，
+並讓 `slurm-users` 成員可以讀（不能改）裡面的檔案。不要自己先建目錄。
+舊路徑對照見 [workspace migration](workspace-migration.md)。
 
 ## 6. 自己的第一次短跑 training
 
-The following short-run example omits `output_dir` and manages its own directory.
-Its outputs are not registered for shared access.
+`submit_job` 的 `output_dir` 填下面 `OUT` 的完整路徑（不能用變數），兩邊必須一致。
+沒填 `output_dir` 的話，平台不保證你讀得到 checkpoint。
 
 ```bash
 set -euo pipefail
 OUT=/storage/Internal_NAS/slurm_workspace/users/<username>/experiments/<project>/<run-id>
-if [ -e "$OUT" ]; then echo "STOP: $OUT already exists"; exit 1; fi
-mkdir -p "$OUT"
+export HF_HOME="$PWD/.cache/hf" TORCH_HOME="$PWD/.cache/torch"   # 快取放 NAS 的 run 目錄
 git rev-parse HEAD                      # 證明跑的是哪個 commit
 python -c "import torch; print(torch.__version__)"
 python -u <你的 entrypoint> --output "$OUT" ...
@@ -226,11 +228,11 @@ ls -la "$OUT"                           # 讓 log 裡看得到產物
 
 - **所有 job 實際都以 `hank` 身分執行**；`list_jobs` 的 User 欄一律是 `hank`。
   誰送的看 `username`（反映在 `log_path`、`run_path`）。所以 username 一定要填自己的。
-- **NAS 上讀不到自己的 log／output 檔案**（`Permission denied`）。Log 用 `get_logs` 讀；
-  要確認產物就在 command 結尾 `ls`；要拿 checkpoint 找 Operator。修正中：`ISSUES.md` #3。
+- **直接讀 NAS 上的 log／output 要在 `slurm-users` 群組**，而且 output 要有登記 `output_dir`。
+  寫完後約 1 分鐘內可讀；同群組的人看得到彼此的檔案。Log 也可以用 `get_logs` 讀。
+- **`ia-ai-server-4`、`AI-Server-6` 上的 job 寫不進 `/home/hank`**，Hugging Face
+  等套件的預設快取會失敗。Command 開頭要像第 6 步那樣設定 `HF_HOME`、`TORCH_HOME`。
 - **`cancel_job` 不檢查擁有者**：取消前先用 `list_jobs` 確認 job ID 是自己的。
-- 在 `ia-ai-server-4` log 開頭可能有 `couldn't chdir to /opt/gpu-platform/…` 兩行 error，
-  不影響 job（`ISSUES.md` #5）。
 - Training 一律透過 Slurm MCP 送；MCP 連不上就停下來找 Operator，不要改在本機跑。
 
 ## 卡住時
