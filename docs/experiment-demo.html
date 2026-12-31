@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slurm MCP｜GPU 訓練實驗室</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#142742;--dim:#50647d;--line:#d8e1ec;--teal:#006d62;--blue:#2a54bc;--rust:#a44212}
+body{margin:0;background:#f1f5fa;color:var(--ink);font:16px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{background:#102540;color:white}
+header div,main{max-width:1160px;margin:auto;padding:16px 3%}
+header div,.row,nav,.controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header div,.row{justify-content:space-between}
+header b{letter-spacing:.12em}header small{color:#a2e7d9}
+button,select{border:1px solid #b8c8d9;border-radius:9px;background:white;padding:9px 14px;color:var(--ink);font:600 14px system-ui;cursor:pointer}
+button:hover,button:focus-visible{border-color:var(--blue);box-shadow:0 0 0 2px #a3c4f9}
+button[aria-pressed=true],.primary{background:var(--ink);border-color:var(--ink);color:white}
+nav{gap:6px;margin-bottom:20px}nav button{flex:auto}
+h1{font-size:clamp(26px,3.2vw,42px);letter-spacing:-.04em;line-height:1.12;margin:8px 0}
+p{margin:8px 0 16px;color:var(--dim)}
+.eyebrow{color:var(--teal);font:bold 13px monospace;letter-spacing:.12em}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0}
+article,.panel,aside{border:1px solid var(--line);border-radius:14px;padding:15px 20px;background:white}
+article{border-top:4px solid var(--accent,var(--teal))}
+article b{display:block;font-size:clamp(22px,2.6vw,34px);line-height:1.3;color:var(--accent,var(--ink))}
+article strong{font-size:15px}small,footer{color:var(--dim);font-size:14px}
+.controls{margin-top:8px}input{min-width:80px;flex:1;accent-color:var(--teal)}output{min-width:85px}
+svg{display:block;width:100%;max-height:35vh;margin:auto}svg text{font:16px system-ui;fill:var(--dim)}
+.track{background:#edf2f8;border-radius:7px;position:relative;height:34px;overflow:hidden}
+.bar{position:absolute;top:0;bottom:0;background:var(--accent,var(--teal));border-radius:7px}
+.lane{display:grid;grid-template-columns:minmax(150px,23%) 1fr 62px;align-items:center;gap:10px;margin:17px 0}
+.lane small{display:block}.lane>b{text-align:right}
+.axis{display:flex;justify-content:space-between;color:var(--dim);font-size:13px;margin:0 72px 0 calc(23% + 5px)}
+.note{border-left:4px solid var(--teal);padding:9px 14px;background:#e2f3f0;margin:16px 0 0}
+aside{margin:14px 0;background:#fffaf0;border-color:#eadab7;line-height:1.7}
+aside p{margin:6px 0;color:#483e2b}aside strong{color:#86520b}
+footer{margin:14px 0}details{margin:12px 0}summary{cursor:pointer;font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:15px}
+td,th{padding:11px 8px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--dim)}.scroll{overflow:auto}.ok{color:var(--teal);font-weight:700}.warn{color:var(--rust);font-weight:700}
+.chip{display:inline-block;margin-right:6px;padding:5px 11px;border-radius:20px;background:#e2f3f0;color:var(--teal);font-weight:600}
+@media(max-width:720px){.cards{grid-template-columns:1fr;gap:7px}article{padding:8px 12px}article b{display:inline;margin-left:14px}article small{display:block}.lane{grid-template-columns:110px 1fr 45px;font-size:13px}.axis{margin:0 55px 0 120px}.panel{padding:12px}svg{min-width:570px}nav button{padding:8px}header small{font-size:12px}}
+</style>
+<header><div><b>Slurm MCP｜GPU 訓練實驗室</b><small>精選實測成果 · 離線展示</small>
+<button id="mode" aria-pressed="true">研讀模式 · 隱藏講稿</button></div></header>
+<main>
+<nav aria-label="實驗案例"></nav>
+<div class="eyebrow" id="number"></div><h1></h1><p id="intro"></p>
+<div id="stage"></div>
+<aside lang="zh-Hant"></aside>
+<details><summary>資料來源與適用範圍</summary><div id="evidence"></div></details>
+<footer class="row"><button id="prev">← 上一頁</button><span>← / → 切換案例 · N 顯示或隱藏講稿 · F11 全螢幕</span><button id="next" class="primary">下一頁 →</button></footer>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const colors=['#006d62','#2a54bc','#a44212'];
+const runs=[
+ [597,'Server4 · GPU 0','1e-3',0,95,[102,35.80341339111328,12.567501068115234,4.411368370056152,1.5484545230865479,0.5435278415679932,0.19078610837459564,0.06696856766939163,0.023507000878453255,0.008251510560512543,0.0028963861986994743]],
+ [598,'Server4 · GPU 1','1e-4',3,93,[102,92.08497619628906,83.13375091552734,75.05265045166016,67.757080078125,61.170677185058594,55.224510192871094,49.856361389160156,45.01001739501953,40.63477325439453,36.68482208251953]],
+ [599,'Server6 · GPU 0','1e-5',6,95,[102,100.9646224975586,99.93975830078125,98.92530059814453,97.921142578125,96.92716217041016,95.94328308105469,94.96937561035156,94.00537109375,93.0511474609375,92.10661315917969]]
+];
+function cards(rows,series=false){
+ return `<div class="cards">${rows.map(([key,value,detail],i)=>`<article style="--accent:${series?colors[i]:colors[0]}"><strong>${key}</strong><b>${value}</b><small>${detail}</small></article>`).join('')}</div>`;
+}
+function table(head,rows){
+ return `<div class="scroll"><table><thead><tr>${head.map(s=>`<th>${s}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr>${row.map(v=>`<td>${v}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function lane(label,detail,offset,width,value,color=colors[0]){
+ return `<div class="lane"><div><strong>${label}</strong><small>${detail}</small></div><div class="track"><div class="bar" style="left:${offset}%;width:${width}%;--accent:${color}"></div></div><b>${value}</b></div>`;
+}
+const note=text=>`<div class="note">${text}</div>`;
+const cases=[
+ {name:'自動排程',title:'不指定主機，Slurm 將三個工作分配到兩台伺服器',
+ intro:'Slurm 自動選擇節點和 GPU，三個工作同時執行了 89 秒。',
+ show:()=>cards([['提交工作','3 個','每個工作使用 1 張 GPU、4 顆 CPU、4 GB 記憶體'],['自動分配','2 個節點','2 × A6000 + 1 × RTX 5090'],['成功完成','3 / 3','三個工作的 Slurm 結束碼皆為 0:0']])+
+ `<div class="panel"><strong>資源分配時間軸</strong> · 2027 年 1 月 1 日（控制器時間）
+ ${runs.map(([id,where,lr,start,duration],i)=>lane(`工作 ${id} · ${lr}`,where,100*start/101,100*duration/101,duration+' 秒',colors[i])).join('')}
+ <div class="axis"><span>02:28:01</span><span>02:28:51</span><span>02:29:42</span></div>
+ ${note('02:28:07–02:29:36 三個工作同時執行。其中，三組訓練迴圈重疊約 84.4 秒，包含展示用的等待時間。')}</div>`,
+ talk:'先指著兩條 Server4 的長條：同一個人、同一份程式，第二份工作可以使用同一台機器的另一張卡。第三份工作啟動時，Server4 兩張卡都已分配，這次 Slurm 選到 Server6。',
+ point:'89 秒是 Slurm 配置資源的共同時段，84.4 秒是三個訓練迴圈的共同時段，包含刻意等待。這不代表 GPU 持續滿載，也不是固定輪詢。',
+ evidence:'Slurm 控制器記錄：工作 597–599 皆為 ReqNodeList=(null)，提交時未指定節點。執行時間依序為 02:28:01–02:29:36、02:28:04–02:29:37、02:28:07–02:29:42。GPU 編號來自運算節點日誌。'},
+ {name:'學習率',title:'同一份輸入，三種學習率',
+ intro:'讓模型學會 y = 2x。三組權重都從零開始，在 GPU 上執行 100 步隨機梯度下降（SGD）。拖曳滑桿或按「重播」比較訓練進度。',
+ show:()=>cards(runs.map(([id,where,lr])=>['學習率 '+lr,'102',`工作 ${id} · ${where}`]),true)+
+ `<div class="panel"><div class="row"><strong>訓練損失｜均方誤差（MSE）</strong><select aria-label="損失值座標刻度" id="scale"><option>對數刻度</option><option>線性刻度</option></select></div>
+ <div class="scroll"><svg viewBox="0 0 1000 283" role="img" aria-label="每十步比較三種學習率的均方誤差"></svg></div>
+ <div class="controls"><button class="primary" id="play">重播</button><input aria-label="訓練步數" type="range" min="0" max="10" value="10"><output></output></div>
+ ${note('三組都使用 x = 1 到 8，初始 MSE 為 102。為方便展示，實驗每步額外等待 0.9 秒。此處為加速重播。')}</div>`,
+ talk:'按「重播」，三條線從相同的 102 出發。停在第 50 步比較，再切換到「線性刻度」，看看為什麼用對數刻度更容易辨識接近零的損失值。模型只有一個參數 w，目標是讓 w 接近 2。',
+ point:'在這個例子中，1e-3 最快接近目標。這是訓練誤差，不是驗證集品質；不能推論 LTX-2 也應該用這個學習率。',
+ evidence:'工作 597–599 使用 WAN v001、Python 3.12.3 和固定版本 9fdd494，在提交命令中執行 CUDA 訓練。數據取自 lr-sweep/20270101-c-1e-{3,4,5}/metrics.json，各組另存 weight.pt。圖表每十步顯示一次實測值。'},
+ {name:'模型權重',title:'訓練後的權重，離目標值 2 還有多遠？',
+ intro:'目標是 y = 2x。每組模型都從 w = 0 開始，長條圖最右端代表目標權重 2。',
+ show:()=>{
+  const weights=[1.989342451095581,0.8005748987197876,0.09946741163730621];
+  return `<div class="panel"><strong>訓練 100 步後的權重</strong>
+  ${runs.map(([id,where,lr],i)=>lane('學習率 '+lr,'工作 '+id,0,weights[i]*50,weights[i].toFixed(4),colors[i])).join('')}
+  ${table(['學習率','最終權重','與目標值 2 的差距','最終均方誤差'],runs.map((r,i)=>[r[2],weights[i].toFixed(6),(2-weights[i]).toFixed(6),r[5][10].toFixed(6)]))}
+  ${note('輸入 x = 5，正確答案是 10。工作 597 的模型訓練 100 步後，預測值為 9.947。')}</div>`;
+ },
+ talk:'如果不熟悉損失函數，可以直接看答案。這三個模型都在學「把輸入乘以二」。右端是正確答案，第一組學到 1.9893，已經非常接近 2。',
+ point:'這裡比較的是固定步數後的權重，不是準確率百分比。每組都保存獨立的模型權重與指標，可以分開取用。',
+ evidence:'最終權重與訓練均方誤差取自工作 597、598、599 的 metrics.json。範例預測值為實測權重乘以 5。'},
+ {name:'共用環境',title:'四台 GPU 主機都能執行兩套共用環境',
+ intro:'八次 CUDA 實測涵蓋 Python 版本、套件載入、NumPy 與 CUDA 之間的資料轉換，以及 256 × 256 矩陣乘法。',
+ show:()=>cards([['Python','3.12.3','NAS 共用直譯器'],['PyTorch','2.11.0','CUDA 12.8'],['CUDA 運算通過','8 / 8','校驗值 16,777,216']])+
+ `<div class="panel">${table(['節點','GPU 型號','WAN · NumPy 1.26.4','Eval · NumPy 2.5.2'],[
+ ['Server5','RTX A6000',568,569],['Server4','RTX A6000',570,571],['Server6','RTX 5090',572,573],['Server5090','RTX PRO 6000',574,575]
+ ].map(([node,gpu,a,b])=>[node,gpu,`<span class="chip">通過 · ${a}</span>`,`<span class="chip">通過 · ${b}</span>`]))}
+ ${note('八次矩陣乘法的校驗值都相同。表內數字為工作編號，結果只代表 CUDA 運算測試。')}</div>`,
+ talk:'先橫向看同一張卡能否跑兩套套件，再縱向看同一套環境能否跨主機。兩套相依版本不同，分開建置可以避免互相覆寫。',
+ point:'平台列出虛擬環境，只證明它能找到該環境。這張表呈現各節點實際執行 CUDA 的結果，並非完整訓練或啟動流程的驗收。',
+ evidence:'ANCHOR1 v001 的 validation.json，工作 568–575。兩套環境皆使用 torch 2.11.0+cu128，測試範圍為 GPU 運算與環境相容性。'},
+ {name:'LTX-2 訓練',title:'新成員從提交訓練到儲存 LoRA 檢查點',
+ intro:'新成員透過 MCP 在 Server5 提交工作 551，完成五步 LTX-2 LoRA 訓練。這次驗證的是完整操作流程，不是模型品質。',
+ show:()=>cards([['訓練步數','5 / 5','最終損失值 0.2773'],['顯存用量峰值','27.13 GB','模型載入後為 21.11 GB'],['LoRA 權重','214 MB','另存訓練狀態']])+
+ `<div class="panel"><strong>顯存用量（GB）｜A6000，容量 48 GB</strong>
+ ${lane('模型載入後','工作 551',0,100*21.11/48,'21.11')}${lane('訓練峰值','工作 551',0,100*27.13/48,'27.13')}
+ ${table(['工作編號','驗證項目','結果'],[[549,'共用 ltx2 環境','基本測試通過'],[550,'五步 LoRA 訓練','完成訓練'],[551,'新成員操作流程','已儲存檢查點']])}
+ ${note('訓練峰值比模型載入後多用 6.02 GB 顯存。主機記憶體與 GPU 顯存是兩種不同的資源。')}</div>`,
+ talk:'先說明共用環境如何讓新成員跑完五步，再指出模型載入與訓練峰值的差距。最後介紹權重與訓練狀態，說明工作完成後能交付什麼。',
+ point:'這次只記錄最終損失值，無法畫出逐步曲線。影片模型的損失值不能直接和線性回歸的 MSE 比較。新使用者流程也不等於不同 Linux 帳號已隔離。',
+ evidence:'2026 年 12 月 10 日訓練範例 example-ltx2.md。產物為 lora_weights_step_00005.safetensors 與 training_state_step_00005.pt。'},
+ {name:'成果共享',title:'訓練產物如何交給團隊讀取？',
+ intro:'工作 562 的測試檔案完成註冊後，團隊帳號在測試開始約 12 秒後就能讀取檔案。',
+ show:()=>cards([['Slurm 工作','已完成','工作 562 · 結束碼 0:0'],['首次成功讀取','12.421 秒','由團隊帳號實測'],['完成所有檢查','12.626 秒','確認權限與內容完整性']])+
+ `<div class="panel"><strong>首次成功讀取所需時間</strong> <small>／測試目標為 60 秒內</small>
+ ${lane('工作 562','單位：秒',0,100*12.421/60,'12.421')}
+ ${table(['存取檢查','實測結果'],[['團隊成員','只能讀取'],['受測的非團隊帳號','無法存取'],['檔案內容雜湊值','維持不變']])}
+ ${note('團隊成員可以讀取已註冊的日誌與檢查點，不需要取得寫入權限。')}</div>`,
+ talk:'用這頁收尾：工作結束後，成員要能讀取結果。這次從測試檔案寫入前開始計時，約十二秒後團隊帳號就能讀取，內容雜湊也維持一致。',
+ point:'這是已發布產物的群組權限測試，不代表每個工作都有獨立 Linux 身份。十二秒是單次觀測，不是平台保證。',
+ evidence:'TEAM_LOG.md 中 2026 年 12 月工作 562 的驗收紀錄。計時從寫入測試檔案前開始，不是從工作結束時開始。'}
+];
+let page=0,timer;
+function activateChart(){
+ const slider=$('input'),play=$('#play');
+ function draw(){
+  const k=Number(slider.value), log=$('#scale').selectedIndex===0;
+  const y=v=>log?112-44*Math.log10(v):244-v*2.1;
+  let chart=(log?[100,10,1,0.1,0.01,0.001]:[100,80,60,40,20,0]).map(v=>`<path d="M75 ${y(v)}H968" stroke="#d8e1ec"/><text x="62" y="${y(v)+5}" text-anchor="end">${v}</text>`).join('');
+  for(let j=0;j<=10;j++)chart+=`<text x="${75+89*j}" y="274" text-anchor="middle">${j*10}</text>`;
+  runs.forEach((run,i)=>{
+   const values=run[5], points=values.slice(0,k+1).map((v,j)=>[75+89*j,y(v)]);
+   document.querySelectorAll('article b')[i].textContent=values[k].toFixed(6);
+   chart+=`<polyline points="${points.join(' ')}" fill="none" stroke="${colors[i]}" stroke-width="3.5"/><circle cx="${points[k][0]}" cy="${points[k][1]}" r="5" fill="${colors[i]}"/>`;
+  });
+  $('svg').innerHTML=chart;$('output').textContent=`第 ${k*10} 步`;
+ }
+ function stop(){clearInterval(timer);timer=null;play.textContent='重播'}
+ slider.oninput=()=>{stop();draw()};$('#scale').onchange=draw;
+ play.onclick=()=>{
+  if(timer){stop();play.textContent='繼續';return}
+  if(slider.value==='10')slider.value=0;
+  draw();play.textContent='暫停';
+  timer=setInterval(()=>{slider.stepUp();draw();if(slider.value==='10')stop()},900);
+ };
+ draw();
+}
+function show(n){
+ clearInterval(timer);timer=null;page=(n+cases.length)%cases.length;
+ const c=cases[page];
+ $('nav').innerHTML=cases.map((v,i)=>`<button aria-pressed="${i===page}">${i+1} &nbsp;${v.name}</button>`).join('');
+ document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>show(i));
+ $('#number').textContent=`案例 0${page+1} / 0${cases.length}`;
+ $('h1').textContent=c.title;$('#intro').textContent=c.intro;$('#stage').innerHTML=c.show();
+ $('aside').innerHTML=`<strong>講稿｜怎麼說</strong><p>${c.talk}</p><strong>研讀｜怎麼解讀</strong><p>${c.point}</p>`;
+ $('#evidence').textContent=c.evidence;$('details').open=false;
+ if(page===1)activateChart();
+ location.hash='case-'+(page+1);
+}
+$('#mode').onclick=()=>{
+ const notes=$('aside');notes.hidden=!notes.hidden;
+ $('#mode').setAttribute('aria-pressed',String(!notes.hidden));
+ $('#mode').textContent=notes.hidden?'展示模式 · 顯示講稿':'研讀模式 · 隱藏講稿';
+};
+$('#prev').onclick=()=>show(page-1);$('#next').onclick=()=>show(page+1);
+document.onkeydown=e=>{
+ if(e.altKey||e.ctrlKey||e.metaKey||['INPUT','SELECT'].includes(e.target.tagName))return;
+ if(e.key==='ArrowRight')show(page+1);
+ if(e.key==='ArrowLeft')show(page-1);
+ if(e.key.toLowerCase()==='n')$('#mode').click();
+};
+function route(){const n=Number(location.hash.slice(6));return Number.isInteger(n)&&n>=1&&n<=cases.length?n-1:0}
+window.onhashchange=()=>{if(route()!==page)show(route())};
+show(route());
+</script>
+</html>
