@@ -5,6 +5,8 @@
 
 ## 從這裡開始
 
+[Run three learning rates with the same input](learning-rate-sweep.md) · CLI and LTX-2 YAML examples, automatic placement and result checks.
+
 第一次使用：先照 [新成員 Onboarding](../onboarding.md) 走完連線與第一個 smoke job。
 只想先接上 client：看 [三分鐘只讀 quick start](../mcp-quickstart.md)。
 查參數、回應與副作用：看 [MCP 工具參考](../mcp-tool-reference.md)。

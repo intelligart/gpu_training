@@ -3,7 +3,7 @@
 set -euo pipefail
 
 endpoint="${MCP_ENDPOINT:-http://192.168.51.48:8766/mcp}"
-expected_guide_version="${EXPECTED_GUIDE_VERSION:-1.2.0}"
+expected_guide_version="${EXPECTED_GUIDE_VERSION:-1.3.0}"
 headers_file="$(mktemp)"
 body_file="$(mktemp)"
 session_id=""

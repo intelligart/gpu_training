@@ -3,6 +3,11 @@
 最新紀錄放在最上方。每個 lane 完成或 blocked 時留下可重跑證據；實作者不得自行
 將工作標記為 verified。
 
+## 2027-01-01 · MCP learning rate sweep (controller time)
+
+- No node requested. Jobs 591 (`97339205726c40bda12a5216750f0919`), 592 (`f962e54ad65d4edbbdaa0627f4dfbafe`) and 593 (`3e6f5c32d082436c99b396b0277b5439`) all failed before training on busy Server4 GPU 0. No retry, deployment or training metrics.
+- See [trial and commands](docs/training-user-pack/learning-rate-sweep.md). Check `get_logs` for each ID and `scontrol show job 591` (repeat for 592 and 593 while retained). Offline: `PYTHONPATH=.:tests python -m unittest discover -s tests`.
+
 ## 2026-12-24 01:06 +0800 · Copilot · Server5 workspace cutover
 
 - Owner approved service-first deployment with v001 and labels `hank`, `mcpdemo`, `alice`, `wolfyt`. Release 1.0.3 SHA-256 `5c80cd6693342011c715b385b42d592594089f5e2418584a70994bd334166fb7`; previous 1.0.2 units, pointer and checked SQLite snapshot in `/opt/gpu-platform/backups/workspace-103`. No push, GPU submission, v002 build or legacy removal.

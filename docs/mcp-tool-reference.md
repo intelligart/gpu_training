@@ -25,7 +25,7 @@
 
 **參數：無。** Arguments：`{}`。
 
-回傳完整 Markdown 指南，candidate 含 `Guide version: 1.2.0`、必要資料、確認／追蹤範本及
+回傳完整 Markdown 指南，candidate 含 `Guide version: 1.3.0`、必要資料、確認／追蹤範本及
 pilot 限制。只讀共用內容，不查 host/backend、不寫 metadata、不提交或取消。
 Guide version 是內容版本，不是平台 artifact 或 MCP SDK 版本。
 

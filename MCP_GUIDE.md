@@ -6,6 +6,8 @@
 **[第一次使用](docs/mcp-quickstart.md)** · **[完整工具參考](docs/mcp-tool-reference.md)** ·
 **[Training 遷移包](docs/training-user-pack/README.md)** · **[回首頁](README.md)**
 
+**[Learning rate sweeps and automatic placement](docs/training-user-pack/learning-rate-sweep.md)**
+
 ## 版本與相容性
 
 文件更新：2026-10-22。下面各版本有不同意義，不要互相比較或當成即時版本查詢：
@@ -13,7 +15,7 @@
 | 項目 | 已記錄版本／行為 | 權威來源與限制 |
 |---|---|---|
 | 平台 artifact | Last recorded deployment: `1.0.2`; candidate: `1.0.3` | [manifest](deploy/platform-v1/artifact.json), [previous deployment](docs/release-1.0.1-test-deployment.md), [gated rollout](docs/artifact-access-rollout.md); a candidate is not a running-version claim |
-| Guide 內容 | `1.2.0` in candidate source | [onboarding.py](onboarding.py); not the platform version |
+| Guide 內容 | `1.3.0` in source; `1.2.0` on platform 1.0.3 | [onboarding.py](onboarding.py); not the platform version |
 | MCP SDK | `2.2.0` | [service dependency lock](deploy/platform-v1/requirements-service.lock)；不是平台或協定版本 |
 | MCP protocol | Initialize 時協商；現有 smoke 請求 `2025-06-18` | [smoke](deploy/platform-v1/smoke-mcp.sh)；不宣稱只支援或已測遍其他版本 |
 | Remote transport | Streamable HTTP | [server source](mcp_server.py)；CLI 保留的 `--sse` 名稱不代表 legacy SSE transport |

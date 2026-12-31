@@ -11,6 +11,8 @@
 
 ## 1. 標準 flow
 
+For multiple jobs sharing one input, see [Learning rate sweeps](training-user-pack/learning-rate-sweep.md).
+
 ```text
 Git commit + approved venv + versioned dataset
   -> MCP submit_job

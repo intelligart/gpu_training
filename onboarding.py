@@ -1,11 +1,11 @@
 """Static, side-effect-free onboarding content shared by all MCP surfaces."""
 
-GUIDE_VERSION = "1.2.0"
+GUIDE_VERSION = "1.3.0"
 GUIDE_URI = "slurm://guides/onboarding"
 PROMPT_NAME = "slurm_onboarding"
 
 ONBOARDING_GUIDE = """# Slurm MCP 自助 onboarding
-Guide version: 1.2.0
+Guide version: 1.3.0
 此版本是指南內容版本，獨立於平台 artifact 版本；入口新增於 platform 1.0.1。
 Optional artifact registration requires candidate platform 1.0.3 and Operator enablement;
 source documentation does not prove that the running service has been upgraded.
@@ -96,6 +96,18 @@ Symlinks, hardlinks, special files, unexpected owners/filesystems and ACL hazard
 不要修改共享 dataset、base checkpoint、venv；host 上其他同權限程序仍可能修改它們。
 後續才評估 Bubblewrap、結構化提交及 submission 專屬 output/cache/tmp 強制保護。
 本指南不是安全保證，只適合受信任 VPN 團隊。
+
+## 9. Learning rate sweep: three independent jobs
+Prepare three submit_job calls with gpu=1 each, not one job with gpu=3.
+Pin the same commit, venv, read-only input, seed, starting weights and steps.
+Try 1e-3, 1e-4 and 1e-5. Use --lr only if supported; for LTX-2 edit
+optimization.learning_rate in a private copy of the full YAML per run.
+Use a fresh output_dir per job and match the command/config exactly.
+Leave nodelist empty for automatic placement. Slurm may reuse the same
+node or GPU after a job ends; parallel execution is not guaranteed.
+Check actual GPU occupancy, show the whole batch and wait for approval.
+Track each job separately. Do not retry without approval or report loss
+from a job that stopped before training.
 """
 
 
