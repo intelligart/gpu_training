@@ -33,6 +33,8 @@ async def walkthrough():
                     initialized = await client.initialize()
                     assert "get_onboarding_guide" in initialized.instructions
                     tools = await client.list_tools()
+                    delivery = {"list_artifacts", "download_artifact", "compare_experiments", "export_experiment"}
+                    assert delivery <= {tool.name for tool in tools.tools}
                     guide_tool = next(tool for tool in tools.tools if tool.name == "get_onboarding_guide")
                     assert not guide_tool.input_schema.get("required")
                     submission = next(tool for tool in tools.tools if tool.name == "submit_job")
@@ -52,6 +54,18 @@ async def walkthrough():
                     assert prompt.messages[0].content.text == get_guide()
                     print("RESOURCE_PROMPT_WALKTHROUGH=PASS")
                     api.assert_not_called()
+                    api.side_effect = None
+                    api.return_value = {"ok": True}
+                    for name, args, path in [
+                        ("list_artifacts", {"job_id": "602"}, "/artifacts/602"),
+                        ("download_artifact", {"job_id": "602", "path": "config.yaml", "version": "v"},
+                         "/artifacts/602/download"),
+                        ("compare_experiments", {"job_ids": ["602", "603"]}, "/experiments/compare"),
+                        ("export_experiment", {"job_id": "602"}, "/artifacts/602/export"),
+                    ]:
+                        result = await client.call_tool(name, args)
+                        assert not result.is_error, result
+                        assert api.call_args.args[1] == path
                 tasks.cancel_scope.cancel()
 
 anyio.run(walkthrough)

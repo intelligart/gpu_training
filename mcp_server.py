@@ -67,13 +67,45 @@ def onboarding_prompt() -> str:
     return get_guide()
 
 
-def _api(method: str, path: str, **kwargs) -> dict:
+def _api(method: str, path: str, *, timeout: int = 15, **kwargs) -> dict:
     """Call the Slurm Dashboard REST API."""
     url = f"{DASHBOARD_URL}{path}"
-    with httpx.Client(timeout=15) as client:
+    with httpx.Client(timeout=timeout) as client:
         resp = client.request(method, url, **kwargs)
         resp.raise_for_status()
         return resp.json()
+
+
+def _artifact_path(job_id: str) -> str:
+    if not job_id.isascii() or not job_id.isdigit():
+        raise ValueError("Expected a numeric job ID")
+    return f"/artifacts/{job_id}"
+
+
+@mcp.tool()
+def list_artifacts(job_id: str) -> str:
+    """List published output files, byte sizes and versions. Not proof of job completion."""
+    return json.dumps(_api("GET", _artifact_path(job_id)))
+
+
+@mcp.tool()
+def download_artifact(job_id: str, path: str, version: str, offset: int = 0, length: int = 65536) -> str:
+    """Read a base64 chunk using list_artifacts path/version. Verify chunk_sha256, follow next_offset until eof."""
+    return json.dumps(_api("POST", _artifact_path(job_id) + "/download", json={
+        "path": path, "version": version, "offset": offset, "length": length,
+    }))
+
+
+@mcp.tool()
+def compare_experiments(job_ids: list[str]) -> str:
+    """Compare 2–8 published jobs by output sizes, video counts and available LTX metrics."""
+    return json.dumps(_api("POST", "/experiments/compare", json=job_ids))
+
+
+@mcp.tool()
+def export_experiment(job_id: str) -> str:
+    """With user approval, create or replace this submission's team-readable NAS ZIP (up to 2 GiB)."""
+    return json.dumps(_api("POST", _artifact_path(job_id) + "/export", timeout=300))
 
 
 # ── Submit Job ──────────────────────────────────────────────

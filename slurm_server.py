@@ -26,6 +26,7 @@ import fcntl
 import hashlib
 import shutil
 import stat
+from artifact_delivery import PublishedOutput
 from pathlib import Path
 from typing import Optional
 from datetime import datetime
@@ -1867,6 +1868,53 @@ def create_http_app():
     @app.get("/history")
     def history(limit: int = 100):
         return {"jobs": get_history(limit)}
+
+    def published_output(job_id: str) -> PublishedOutput:
+        if not artifact_access_enabled() or os.environ.get("GPU_PLATFORM_ARTIFACT_DELIVERY_ENABLED") != "1":
+            raise HTTPException(403, "Artifact delivery is disabled")
+        if not re.fullmatch(r"[1-9][0-9]{0,18}", job_id):
+            raise HTTPException(400, "Invalid job ID")
+        row = get_submission_by_job_id(job_id)
+        if not row:
+            raise HTTPException(404, "Unknown job")
+        return PublishedOutput(row)
+
+    class DownloadRequest(BaseModel):
+        model_config = ConfigDict(extra="forbid", strict=True)
+        path: str
+        version: str
+        offset: int = 0
+        length: int = 65536
+
+    @app.get("/artifacts/{job_id}")
+    def list_artifacts(job_id: str):
+        try:
+            return published_output(job_id).inventory()
+        except (OSError, ValueError) as exc:
+            raise HTTPException(409, f"Cannot list published artifacts: {exc}") from exc
+
+    @app.post("/artifacts/{job_id}/download")
+    def download_artifact(job_id: str, request: DownloadRequest):
+        try:
+            return published_output(job_id).download(**request.model_dump())
+        except (OSError, ValueError) as exc:
+            raise HTTPException(409, f"Cannot download artifact: {exc}") from exc
+
+    @app.post("/experiments/compare")
+    def compare_experiments(job_ids: list[str]):
+        if not 2 <= len(job_ids) <= 8 or len(set(job_ids)) != len(job_ids):
+            raise HTTPException(400, "Provide 2–8 distinct job IDs")
+        try:
+            return {"experiments": [published_output(job_id).summary() for job_id in job_ids]}
+        except (OSError, ValueError) as exc:
+            raise HTTPException(409, f"Cannot compare experiments: {exc}") from exc
+
+    @app.post("/artifacts/{job_id}/export")
+    def export_experiment(job_id: str):
+        try:
+            return published_output(job_id).export()
+        except (OSError, ValueError) as exc:
+            raise HTTPException(409, f"Cannot export experiment: {exc}") from exc
 
     @app.get("/stats")
     def stats():

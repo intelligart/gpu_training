@@ -3,6 +3,12 @@
 最新紀錄放在最上方。每個 lane 完成或 blocked 時留下可重跑證據；實作者不得自行
 將工作標記為 verified。
 
+## 2027-01-02 · Published artifact tools (source only)
+
+- Added four MCP tools and gated HTTP handlers. No live service changes; ZIP tests use a temporary directory.
+- Recheck: `PYTHONPATH=.:tests python -m unittest discover -s tests`, `./scripts/validate-wave-workflow.sh`, `./scripts/validate-deployment-config.sh`.
+- [Operator prerequisites and limits](docs/mcp-tool-reference.md#artifact-delivery). Candidate guide 1.4.0 is independent of the installed version.
+
 ## 2027-01-02 · LTX-2.5 experiment delivery
 
 - Jobs 602–605: four completed runs, 48 clips, 200 loss samples. [Results and rebuild command](docs/ltx-results.md).

@@ -83,7 +83,8 @@ claude mcp list   # 預期：slurm-gpu-cluster: http://192.168.51.48:8766/mcp (H
 > 之類的其他 client 欄位：Claude Code 會**整個略過**這個 server，只在
 > `claude mcp list` 的 diagnostics 顯示警告。工具限制改用下方的 permissions。
 
-**設定工具權限。** Server 提供 9 個工具，其中 `submit_job`、`cancel_job` 會變更叢集狀態。
+**設定工具權限。** Source 提供 13 個工具，其中 `submit_job`、`cancel_job` 會變更叢集狀態。
+[Artifact delivery](mcp-tool-reference.md#artifact-delivery) requires Operator opt-in. Confirm `export_experiment` before writing a NAS ZIP.
 在同一目錄建立未追蹤的 `.claude/settings.local.json`，只讀、監控工具與 `submit_job` 直接允許：
 
 ```json

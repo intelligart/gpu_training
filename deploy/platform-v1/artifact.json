@@ -9,7 +9,8 @@
     "mcp_server.py",
     "slurm_server.py",
     "onboarding.py",
-    "artifact_access.py"
+    "artifact_access.py",
+    "artifact_delivery.py"
   ],
   "services": {
     "slurm-api": {

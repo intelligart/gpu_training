@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import io
 import json
@@ -11,6 +12,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 import uuid
+from zipfile import ZipFile
 
 from fastapi.testclient import TestClient
 
@@ -341,6 +343,83 @@ class ArtifactApiTests(ArtifactFixture):
             base.mkdir(parents=True)
             base.chmod(0o2750)
         self.payload = {"command": "python train.py", "username": "alice", "venv": "test", "output_dir": str(self.current.experiments_root / "project/run")}
+
+    def delivery_fixture(self, job_id="602", publish=True):
+        sid = uuid.uuid4().hex
+        output = self.current.experiments_root / "project" / job_id
+        manifest = self.current.register(sid, "alice", str(output))
+        slurm_server.record_submission(
+            submission_id=sid, job_id=job_id, username="alice", job_name="demo",
+            command="fixture", gpu=1, output_dir=str(output), artifact_manifest_path=str(manifest),
+        )
+        (output / "samples").mkdir()
+        self.private_file(output / "samples/test.mp4", b"abcdef")
+        self.private_file(output / "config.yaml", b"lora:\n  rank: 16\noptimization:\n  learning_rate: 5.0e-05\n")
+        self.private_file(manifest.parent / f"slurm_{job_id}.out",
+                          b"Step 20/1000 - Loss: 0.2180, LR: 0.1\nPeak GPU memory: 29.42 GB")
+        if publish:
+            self.assertEqual(self.current.reconcile(manifest, apply=True)[0]["state"], "published")
+        return output, manifest
+
+    @patch.dict(os.environ, GPU_PLATFORM_ARTIFACT_DELIVERY_ENABLED="1")
+    def test_delivery_chunk_version_compare_and_zip(self):
+        output, manifest = self.delivery_fixture()
+        self.delivery_fixture("603")
+        files = self.client.get("/artifacts/602").json()["files"]
+        self.assertEqual([f["path"] for f in files], ["config.yaml", "samples/test.mp4"])
+        request = {"path": files[1]["path"], "version": files[1]["version"], "length": 3}
+        url = "/artifacts/602/download"
+        first = self.client.post(url, json=request).json()
+        self.assertFalse(first["eof"])
+        self.assertEqual(first["chunk_sha256"], hashlib.sha256(b"abc").hexdigest())
+        request["offset"] = first["next_offset"]
+        last = self.client.post(url, json=request).json()
+        self.assertTrue(last["eof"])
+        self.assertEqual(base64.b64decode(last["data_base64"]), b"def")
+        results = self.client.post("/experiments/compare", json=["603", "602"]).json()["experiments"]
+        self.assertEqual([r["job_id"] for r in results], ["603", "602"])
+        self.assertEqual(results[0]["learning_rate"], 5e-5)
+        self.assertEqual(results[0]["rank"], 16)
+        self.assertEqual(results[0]["last_logged_loss"], 0.218)
+        self.assertEqual(results[0]["sampled_peak_gb"], 29.42)
+        exports = self.root / "exports"
+        exports.mkdir()
+        exports.chmod(0o2750)
+        with patch("artifact_delivery.EXPORT_ROOT", exports):
+            result = self.client.post("/artifacts/602/export").json()
+            archive = exports / (manifest.parent.name + ".zip")
+            self.assertEqual(result["archive"], str(archive))
+            self.assertEqual(stat.S_IMODE(archive.stat().st_mode), 0o640)
+            with ZipFile(archive) as bundle:
+                self.assertEqual(bundle.namelist(), ["config.yaml", "samples/test.mp4"])
+                self.assertEqual(bundle.read("samples/test.mp4"), b"abcdef")
+        (output / "samples/test.mp4").write_bytes(b"changed")
+        self.assertEqual(self.client.post(url, json=request).status_code, 409)
+
+    @patch.dict(os.environ, GPU_PLATFORM_ARTIFACT_DELIVERY_ENABLED="1")
+    def test_delivery_rejects_unpublished_changed_and_unsafe_files(self):
+        output, manifest = self.delivery_fixture(publish=False)
+        url = "/artifacts/602"
+        self.assertEqual(self.client.get(url).status_code, 409)
+        self.current.reconcile(manifest, apply=True)
+        item = self.client.get(url).json()["files"][1]
+        with patch.dict(os.environ, GPU_PLATFORM_ARTIFACT_DELIVERY_ENABLED="0"):
+            self.assertEqual(self.client.get(url).status_code, 403)
+        with patch("artifact_access.time.time", return_value=time.time() + 120):
+            self.assertEqual(self.client.get(url).status_code, 409)
+        for path in ("../config.yaml", "/etc/passwd", "samples/../config.yaml", ".private"):
+            response = self.client.post(url + "/download", json={"path": path, "version": item["version"]})
+            self.assertEqual(response.status_code, 409)
+        self.private_file(output / "new")
+        self.assertEqual(self.client.get(url).status_code, 409)
+        (output / "new").unlink()
+        (output / "samples").rename(output / "original")
+        (output / "samples").symlink_to(output / "original")
+        self.assertEqual(self.client.post(url + "/download", json={
+            "path": item["path"], "version": item["version"],
+        }).status_code, 409)
+        self.assertEqual(self.client.post(url + "/export").status_code, 409)
+        self.assertEqual(self.client.post("/experiments/compare", json=["602", "602"]).status_code, 400)
 
     @patch("slurm_server.run_cmd")
     @patch("slurm_server.prepare_submission_source")

@@ -1,6 +1,6 @@
 # Slurm MCP 工具參考
 
-本頁描述目前 source 的九個 tools；不是新增 API，也不是即時 cluster readiness 報告。
+本頁描述目前 source 的 13 個 tools，不是即時 cluster readiness 報告。
 [快速開始](mcp-quickstart.md) · [操作與版本指南](../MCP_GUIDE.md) · [回首頁](../README.md)
 
 ## 契約與回傳形式
@@ -21,11 +21,63 @@
 | 提交 | [submit_job](#submit_job) | 準備 source、寫 artifacts/metadata、提交 Slurm job，可能耗用 GPU/RAM |
 | 取消 | [cancel_job](#cancel_job) | 對指定 job 請求取消，可能中止訓練 |
 
+## Artifact delivery
+
+These four candidate tools return JSON strings. Confirm the installed tool list
+and Slurm completion separately. A published output can still be changing.
+Job IDs resolve to the latest recorded submission; verify `submission_id`
+against your receipt before transferring data.
+
+| Tool | Example arguments | Result |
+|---|---|---|
+| `list_artifacts` | `{"job_id":"602"}` | Relative paths, byte sizes, per-file version tokens and total bytes |
+| `download_artifact` | `{"job_id":"602","path":"samples/step_001000_1.mp4","version":"FROM_LIST","offset":0,"length":65536}` | One base64 chunk, chunk SHA-256, byte offsets, size and EOF |
+| `compare_experiments` | `{"job_ids":["602","603","604","605"]}` | Ordered summaries: file and video counts, total and safetensors bytes, source commit and available LTX metrics |
+| `export_experiment` | `{"job_id":"602"}` | Creates or replaces `<submission_id>.zip` in the NAS export directory; returns the path, file count and input bytes |
+
+For a small file, have a client decode `data_base64`, check `chunk_sha256`
+over decoded bytes and append in order to a new local file. Repeat using the
+same path and version, passing `next_offset` until `eof`; check the final size.
+Maximum chunk: 262144 bytes. On version change discard the partial copy and
+list again. The token detects metadata changes, not a content digest.
+For weights, prefer NAS or Remote SSH Download using the returned ZIP path
+after explicit approval. No tool writes to the client filesystem.
+
+Only visible regular output files are included, not sibling logs, dotfiles,
+links or special files. Limits: 1000 entries, 16 levels, 1024 characters per
+relative path, 2 GiB of source data per ZIP. Stop writers before exporting;
+this is not a filesystem snapshot. A timeout does not prove export failed.
+An export remains team-readable until removed by an Operator.
+
+Compare accepts 2–8 different jobs. Numeric LTX fields are optional: the
+demo's block-style `config.yaml` (up to 256 KiB) supplies rank, alpha and LR;
+the last 256 KiB of the published Slurm log supplies last logged step/loss and
+sampled peak GB. Missing fields do not mean zero or training success.
+See [the four-job example](ltx-results.md).
+
+### Operator boundary
+
+Both `GPU_PLATFORM_ARTIFACT_ACCESS_ENABLED=1` and
+`GPU_PLATFORM_ARTIFACT_DELIVERY_ENABLED=1` are required on the API service.
+Delivery defaults off. Only enable behind controls restricting **both HTTP
+and MCP** to the authorized, trusted `slurm-users` team. The service checks
+publication and file permissions, not caller identity. Never rely on a job ID
+or username as authorization. All allowed clients can read all eligible jobs.
+The API routes are `GET /artifacts/{job_id}`, `POST /artifacts/{job_id}/download`,
+`POST /experiments/compare` (JSON array) and `POST /artifacts/{job_id}/export`.
+
+For ZIPs, separately provision `/storage/Internal_NAS/slurm_workspace/_system/exports`
+as a dedicated API service-owned directory with group `slurm-users`, mode
+2750, authorized parent traversal, sufficient quota and a systemd writable
+path for that directory. Keep it outside experiment roots. Plan retention and
+check existing exports before retrying. Disable delivery to stop new transfers;
+this does not revoke previously exported copies.
+
 ## get_onboarding_guide
 
 **參數：無。** Arguments：`{}`。
 
-回傳完整 Markdown 指南，candidate 含 `Guide version: 1.3.0`、必要資料、確認／追蹤範本及
+回傳完整 Markdown 指南，candidate 含 `Guide version: 1.4.0`、必要資料、確認／追蹤範本及
 pilot 限制。只讀共用內容，不查 host/backend、不寫 metadata、不提交或取消。
 Guide version 是內容版本，不是平台 artifact 或 MCP SDK 版本。
 

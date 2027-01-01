@@ -66,7 +66,11 @@ ARTIFACT_OUTPUT_DIR=/tmp/gpu-platform-artifacts ./scripts/build-platform-v1-arti
 bash /opt/gpu-platform/current/deploy/platform-v1/smoke-mcp.sh
 ```
 
-The source smoke check expects guide 1.3.0. For the deployed 1.0.3 release
+Artifact delivery is off by default. Before enabling it, review the
+[team access boundary and export directory requirements](../../docs/mcp-tool-reference.md#artifact-delivery).
+Do not replace an installed 1.0.3 release with a candidate build.
+
+The source smoke check expects guide 1.4.0. For the deployed 1.0.3 release
 use `EXPECTED_GUIDE_VERSION=1.2.0`. When deliberately checking an
 older 1.0.1 deployment with this script, use `EXPECTED_GUIDE_VERSION=1.0.0`.
 This changes only the expected validation version, not server behavior.
