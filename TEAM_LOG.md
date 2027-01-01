@@ -3,6 +3,11 @@
 最新紀錄放在最上方。每個 lane 完成或 blocked 時留下可重跑證據；實作者不得自行
 將工作標記為 verified。
 
+## 2027-01-02 · LTX-2.5 experiment delivery
+
+- Jobs 602–605: four completed runs, 48 clips, 200 loss samples. [Results and rebuild command](docs/ltx-results.md).
+- Validation: `git diff --check`, `./scripts/validate-wave-workflow.sh` and the offline rebuild. No generated bundle or weights in Git.
+
 ## 2027-01-01 · MCP learning rate sweep (controller time)
 
 - No node requested. Jobs 591 (`97339205726c40bda12a5216750f0919`), 592 (`f962e54ad65d4edbbdaa0627f4dfbafe`) and 593 (`3e6f5c32d082436c99b396b0277b5439`) all failed before training on busy Server4 GPU 0. No retry, deployment or training metrics.

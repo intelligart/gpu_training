@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LTX-2.5 ｜ 四組 LoRA 實驗</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff4f9;color:#132e47;font:16px/1.5 system-ui,sans-serif}
+header{background:#102941;color:white;padding:14px 4%;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+h1{font-size:clamp(20px,2vw,28px);margin:0}main{width:min(1150px,94%);margin:16px auto}
+nav,section{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+button,select,a{color:white;background:#106a67;padding:7px 12px;font:inherit;font-weight:600;border:none;border-radius:7px;cursor:pointer;text-decoration:none}
+input{accent-color:#106a67;flex:1;min-width:100px}article{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+figure,details{margin:0;border-radius:12px;background:white;padding:10px;box-shadow:0 2px 6px #1231}
+figcaption{font-weight:650;display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;margin-bottom:6px;border-left:6px solid var(--color);padding-left:8px}
+video{display:block;width:100%;background:#102941;height:clamp(155px,29vh,340px);object-fit:contain;border-radius:6px}
+aside{padding:12px;background:#fff4d7;margin:14px 0;border-radius:9px}
+summary{cursor:pointer;font-weight:700}details{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap}
+th,td{text-align:right;padding:8px;border-bottom:1px solid #dce6ee}svg{width:100%;min-width:600px}small{color:#47617a}
+@media(max-width:700px){article{grid-template-columns:1fr}body{font-size:14px}video{height:auto;aspect-ratio:8/5}}
+</style>
+<header><h1>LTX-2.5 ｜ 改變學習率與 Rank，影片差在哪裡？</h1><a href="#metrics">查看訓練數據 ↓</a></header>
+<main>
+<nav><select id="scene" aria-label="驗證情境"><option>紙船過橋</option><option>溪邊水車</option></select>
+<select id="step" aria-label="訓練步數"></select><button id="base">對照 Step 0</button><button id="play">同步播放</button>
+<small>Server4 · A6000 · Seed 42 · 512 × 320</small></nav>
+<section>逐幀<input id="frame" aria-label="幀" type="range" min="0" max="24" value="0"><output>1 / 25</output></section>
+<div role="alert"></div>
+<article></article>
+<aside>左右比較學習率，上下比較 Rank。先看 Step 0，再切到 1000，觀察船身或輪輻是否穩定、動作是否連續。每段只有 1 秒，循環接點不是模型生成的動作。</aside>
+<details id="metrics" open><summary>訓練數據 ｜ 4 次獨立訓練，依序執行</summary>
+<table><thead><tr><th>組別 / Job</th><th>LR</th><th>Rank / α</th><th>可訓練參數</th><th>末步 Loss</th><th>顯存取樣峰值 GB</th><th>權重 MB</th></tr></thead><tbody></tbody></table>
+<p>Training Loss ｜ 每 20 步取樣一次，點選色標可隱藏曲線。末步 Loss 不代表影片品質。</p>
+<section id="legend"></section><svg viewBox="0 0 1000 280" role="img" aria-label="四組訓練 Loss 曲線"></svg>
+<p>A 與 C 的 Rank 從 16 提升到 32，α 同步調整，維持 α / Rank = 1。可訓練參數加倍，但顯存取樣峰值僅增加 0.68 GB。這是本次訓練結果，不是最低顯存需求。</p>
+<small>來源：Slurm 602–605 · LTX-2 a95ab856 · 69 筆訓練資料 · 48 支驗證影片 · 每組僅一個隨機種子。影片內嵌，權重保留在 NAS。</small>
+</details></main>
+<script>
+const runs=/*RUNS*/;
+const $=s=>document.querySelector(s), colors=['#146898','#087564','#ac4a10','#7545ab'];
+const step=$('#step'),frame=$('#frame'),play=$('#play'),scene=$('#scene');
+for(let n=0;n<=1000;n+=200)step.add(new Option('Step '+n,n));
+step.value=1000;
+const videos=runs.map((r,i)=>{
+  const card=document.createElement('figure');
+  card.style.setProperty('--color',colors[i]);
+  card.innerHTML=`<figcaption><span>${r.name} · Rank ${r.rank} · LR ${r.lr}</span><span>Job ${r.job}</span></figcaption><video muted playsinline preload="auto"></video>`;
+  $('article').append(card);
+  $('tbody').insertAdjacentHTML('beforeend',`<tr><th style="color:${colors[i]}">${r.name} / ${r.job}</th><td>${r.lr}</td><td>${r.rank} / ${r.rank}</td><td>${r.params}</td><td>${r.loss.at(-1).toFixed(4)}</td><td>${r.peak}</td><td>${r.mb}</td></tr>`);
+  return card.querySelector('video');
+});
+let raf,version=0,last=1000;
+function stop(){cancelAnimationFrame(raf);videos.forEach(v=>v.pause());play.textContent='同步播放'}
+function display(n){frame.value=n;$('output').value=`${n+1} / 25`}
+function seek(n){display(n);videos.forEach(v=>v.currentTime=n/25)}
+function load(){
+  stop();version++;display(0);$('div').textContent='';
+  if(+step.value)last=+step.value;
+  $('#base').textContent=+step.value?'對照 Step 0':'返回 Step '+last;
+  videos.forEach((v,i)=>{
+    v.loop=true;v.muted=true;
+    v.onerror=()=>{$('div').textContent='影片解碼失敗，請使用支援 H.264 的瀏覽器。';stop()};
+    v.src='data:video/mp4;base64,'+runs[i].videos[step.selectedIndex*2+scene.selectedIndex];
+  });
+}
+$('#base').onclick=()=>{step.value=+step.value?0:last;load()};
+step.onchange=scene.onchange=load;
+frame.oninput=()=>{stop();seek(+frame.value)};
+play.onclick=async()=>{
+  if(!videos[0].paused){stop();seek(+frame.value);return}
+  const id=version;
+  try{await Promise.all(videos.map(v=>v.play()))}
+  catch(e){if(id===version){stop();$('div').textContent=e.message}return}
+  if(id!==version||videos[0].paused)return;
+  play.textContent='同步暫停';
+  function tick(){
+    const t=videos[0].currentTime;display(Math.min(24,Math.floor(t*25)));
+    for(const v of videos.slice(1))if(!v.seeking&&Math.abs(v.currentTime-t)>.06)v.currentTime=t;
+    raf=requestAnimationFrame(tick);
+  }
+  tick();
+};
+load();
+const max=Math.ceil(Math.max(...runs.flatMap(r=>r.loss))*10)/10;
+const svg=$('svg');
+for(let j=0;j<=5;j++){
+  const y=245-j*45,x=65+j*180;
+  svg.innerHTML+=`<path d="M65 ${y}H965" stroke="#dce6ee"/><text x="8" y="${y+5}">${(max*j/5).toFixed(2)}</text><text x="${x}" y="270" text-anchor="middle">${200*j}</text>`;
+}
+runs.forEach((r,i)=>{
+  const points=r.loss.map((loss,k)=>`${65+18*(k+1)},${245-loss*225/max}`).join(' ');
+  svg.innerHTML+=`<polyline id="line${i}" points="${points}" stroke="${colors[i]}" stroke-width="2" fill="none"/>`;
+  const button=document.createElement('button');button.textContent=r.name+' · '+r.lr+' / Rank '+r.rank;button.style.background=colors[i];
+  button.onclick=()=>{const line=$('#line'+i);line.style.display=line.style.display?'':'none';button.style.opacity=line.style.display?'.45':'1'};
+  $('#legend').append(button);
+});
+</script></html>

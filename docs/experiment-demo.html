@@ -128,6 +128,11 @@ const cases=[
  `<div class="panel"><strong>首次成功讀取所需時間</strong> <small>／測試目標為 60 秒內</small>
  ${lane('工作 562','單位：秒',0,100*12.421/60,'12.421')}
  ${table(['存取檢查','實測結果'],[['團隊成員','只能讀取'],['受測的非團隊帳號','無法存取'],['檔案內容雜湊值','維持不變']])}
+ <details><summary>實作：從 NAS 下載 LTX-2 成果（工作 602–605）</summary>
+ <p>用 job_history 找到 Output，確認工作已完成且 artifact_access 為 published。以有 slurm-users 權限的帳號，從 VS Code Remote SSH 開啟該目錄，右鍵選 Download。</p>
+ <p>例如工作 602：<code style="overflow-wrap:anywhere">/storage/Internal_NAS/slurm_workspace/users/hank/experiments/ltx2/sweep-20270101-a</code></p>
+ <p>取回 checkpoints/lora_weights_step_01000.safetensors、samples/step_001000_1.mp4、samples/step_001000_2.mp4 和 training_config.yaml。各組分開存放，以免覆寫。</p>
+ <a href="ltx-results.md">四組實測與離線展示產生方式</a></details>
  ${note('團隊成員可以讀取已註冊的日誌與檢查點，不需要取得寫入權限。')}</div>`,
  talk:'用這頁收尾：工作結束後，成員要能讀取結果。這次從測試檔案寫入前開始計時，約十二秒後團隊帳號就能讀取，內容雜湊也維持一致。',
  point:'這是已發布產物的群組權限測試，不代表每個工作都有獨立 Linux 身份。十二秒是單次觀測，不是平台保證。',
